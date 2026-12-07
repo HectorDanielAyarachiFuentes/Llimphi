@@ -46,8 +46,130 @@ body.wyp-ani-cre .gap-section {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   font-size: 13px;
   font-weight: 600;
+  flex-wrap: wrap;
+}
+
+.llimphi-export-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  margin-right: 8px;
+  flex-wrap: wrap;
+}
+
+.llimphi-export-tab {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background-color: rgba(0, 0, 0, 0.25);
+  color: #cbd5e1;
+  border-radius: 4px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.llimphi-export-tab.is-active {
+  background-color: #1f7aec;
+  border-color: #1f7aec;
+  color: #ffffff;
+}
+
+.llimphi-mini-btn {
+  appearance: none;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #1e293b;
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  margin-top: 6px;
+}
+
+.llimphi-mini-btn:hover {
+  background: #e2e8f0;
+}
+
+.llimphi-profile-settings label {
+  display: block;
+  font-size: 11px;
+  color: #64748b;
+  margin-bottom: 4px;
+}
+
+.llimphi-classic-profile-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.llimphi-classic-profile-row select,
+.llimphi-classic-profile-row input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  font-size: 11px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  padding: 2px 6px;
+  background: #ffffff;
+  color: #1e293b;
+}
+
+.llimphi-classic-profile-row button {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #f1f5f9;
+  color: #1e293b;
+  cursor: pointer;
+}
+
+#llimphi-tokens-a11y-content h3 {
+  margin-top: 10px;
+}
+
+.llimphi-root-var-row,
+.llimphi-a11y-state-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  padding: 2px 0;
+  word-break: break-all;
+}
+
+.llimphi-var-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  flex-shrink: 0;
+}
+
+#llimphi-info-contrast-matrix {
+  display: grid;
+  gap: 3px;
+  margin-top: 6px;
+}
+
+.llimphi-matrix-cell {
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+  padding: 4px 2px;
+  border-radius: 3px;
+  border: 1px solid rgba(0, 0, 0, 0.15);
 }
 
 .yellow-alert-bmode .yellow-alert button.cly {

@@ -5,6 +5,25 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
+import {
+  parseCssColor,
+  evaluateContrast,
+  suggestAccessibleColor,
+  buildContrastMatrix,
+} from "../src/core/wcag-contrast.mjs";
+import { tokensToCssRoot, tokensToDtcgJson } from "../src/core/design-tokens.mjs";
+import {
+  cssDeclarationToTailwind,
+  cssTextToTailwind,
+} from "../src/core/tailwind-converter.mjs";
+import { CssRuleEngine } from "../src/core/css-rule-engine.mjs";
+import { computeStyleDiff, generateAiContextPrompt } from "../src/core/ai-export.mjs";
+import {
+  normalizeSiteEntry,
+  createProfile,
+  getActiveProfile,
+} from "../src/core/styles-store.mjs";
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..");
 
@@ -34,6 +53,12 @@ function createFakeDom() {
         add: (...names) => names.forEach((n) => this.classList._set.add(n)),
         remove: (...names) => names.forEach((n) => this.classList._set.delete(n)),
         contains: (n) => this.classList._set.has(n),
+        toggle: (n, force) => {
+          const shouldAdd = force !== undefined ? Boolean(force) : !this.classList._set.has(n);
+          if (shouldAdd) this.classList._set.add(n);
+          else this.classList._set.delete(n);
+          return shouldAdd;
+        },
       };
       createdElements.push(this);
     }
@@ -169,9 +194,15 @@ test("manifest.json cumple permisos mínimos MV3 y compatibilidad Firefox", () =
 
   assert.deepEqual(manifest.host_permissions, ["https://api.unsplash.com/*"]);
   assert.equal(manifest.author, "Hector Daniel Ayarachi Fuentes");
-  assert.deepEqual(manifest.background, { scripts: ["background.js"] });
+  assert.deepEqual(manifest.background, {
+    service_worker: "background.js",
+    scripts: ["background.js"],
+  });
   assert.ok(manifest.browser_specific_settings?.gecko?.id);
   assert.ok(manifest.action?.default_title);
+  assert.equal(manifest.action?.default_popup, undefined);
+  assert.deepEqual(manifest.optional_host_permissions, ["http://*/*", "https://*/*"]);
+  assert.ok(manifest.commands?.["toggle-editor"]);
   for (const size of ["16", "32", "48", "128"]) {
     assert.ok(manifest.icons?.[size], `Falta icons["${size}"] en manifest.json`);
     assert.ok(manifest.action?.default_icon?.[size], `Falta action.default_icon["${size}"] en manifest.json`);
@@ -252,6 +283,9 @@ test("todos los archivos JS modificados compilan sin errores de sintaxis", () =>
     "editor/js/modules/bridge.js",
     "editor/js/modules/export-modal.js",
     "editor/js/llimphi.js",
+    "editor/dist/classic-enhancements.js",
+    "editor/dist/userstyle-applier.js",
+    "editor/dist/readability-toggle.js",
   ];
 
   for (const relPath of jsFiles) {
@@ -263,19 +297,34 @@ test("todos los archivos JS modificados compilan sin errores de sintaxis", () =>
   }
 });
 
-test("background.js construye URLs de Unsplash, inyecta en orden y protege pestañas restringidas", async () => {
+test("background.js construye URLs de Unsplash, registra auto-applier y protege pestañas restringidas", async () => {
   const backgroundCode = readRepoFile("background.js");
   const calls = {
     insertCSS: [],
     executeScript: [],
+    registerContentScripts: [],
+    unregisterContentScripts: [],
     fetch: [],
   };
   const storageData = {
     llimphi_unsplash_key: "custom-user-key-123",
+    llimphi_sites: {
+      "permitido.test": {
+        autoApply: true,
+        activeProfileId: "default",
+        profiles: { default: { id: "default", css: "body { color: #111; }" } },
+      },
+      "bloqueado.test": {
+        autoApply: true,
+        activeProfileId: "default",
+        profiles: { default: { id: "default", css: "body { color: #222; }" } },
+      },
+    },
   };
 
   let clickHandler = null;
   let messageHandler = null;
+  let commandHandler = null;
 
   const sandbox = {
     URL,
@@ -293,12 +342,32 @@ test("background.js construye URLs de Unsplash, inyecta en orden y protege pesta
           get: async (key) => ({ [key]: storageData[key] }),
         },
       },
+      permissions: {
+        contains: async ({ origins }) => origins[0] === "https://permitido.test/*",
+        request: async () => true,
+      },
+      tabs: {
+        query: async () => [{ id: 99, url: "https://permitido.test/page" }],
+      },
+      commands: {
+        onCommand: {
+          addListener: (fn) => {
+            commandHandler = fn;
+          },
+        },
+      },
       scripting: {
         insertCSS: async (opts) => {
           calls.insertCSS.push(opts);
         },
         executeScript: async (opts) => {
           calls.executeScript.push(opts);
+        },
+        registerContentScripts: async (specs) => {
+          calls.registerContentScripts.push(specs);
+        },
+        unregisterContentScripts: async (opts) => {
+          calls.unregisterContentScripts.push(opts);
         },
       },
       action: {
@@ -309,6 +378,8 @@ test("background.js construye URLs de Unsplash, inyecta en orden y protege pesta
         },
       },
       runtime: {
+        onStartup: { addListener: () => {} },
+        onInstalled: { addListener: () => {} },
         onMessage: {
           addListener: (fn) => {
             messageHandler = fn;
@@ -322,6 +393,7 @@ test("background.js construye URLs de Unsplash, inyecta en orden y protege pesta
 
   assert.equal(typeof clickHandler, "function");
   assert.equal(typeof messageHandler, "function");
+  assert.equal(typeof commandHandler, "function");
 
   const defaultUrl = sandbox.buildUnsplashUrl({ query: "", page: 2 });
   assert.match(defaultUrl, /^https:\/\/api\.unsplash\.com\/photos\?/);
@@ -349,6 +421,29 @@ test("background.js construye URLs de Unsplash, inyecta en orden y protege pesta
     files: ["starter.js"],
   });
 
+  // Atajo Alt+Shift+L abre la interfaz original (starter.js)
+  await commandHandler("toggle-editor");
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(calls.executeScript.at(-1))), {
+    target: { tabId: 99 },
+    files: ["starter.js"],
+  });
+
+  // Sincronización de auto-applier con permisos
+  await new Promise((resolve) => {
+    messageHandler({ type: "LLIMPHI_SYNC_AUTO_APPLY" }, {}, (res) => {
+      assert.equal(res.ok, true);
+      assert.equal(res.count, 1);
+      resolve();
+    });
+  });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(calls.registerContentScripts[0][0])), {
+    id: "llimphi-auto-applier",
+    matches: ["https://permitido.test/*"],
+    js: ["editor/dist/userstyle-applier.js"],
+    runAt: "document_start",
+    persistAcrossSessions: true,
+  });
+
   // Inyección MAIN world de CSS y scripts
   await new Promise((resolve) => {
     const keepOpen = messageHandler(
@@ -370,8 +465,9 @@ test("background.js construye URLs de Unsplash, inyecta en orden y protege pesta
       "editor/css/llimphi-enhancements.css",
     ]
   );
-  assert.equal(calls.executeScript[1].world, "MAIN");
-  assert.equal(calls.executeScript[1].files.at(-1), "editor/js/llimphi.js");
+  assert.equal(calls.executeScript.at(-1).world, "MAIN");
+  assert.equal(calls.executeScript.at(-1).files.at(-2), "editor/js/llimphi.js");
+  assert.equal(calls.executeScript.at(-1).files.at(-1), "editor/dist/classic-enhancements.js");
 
   // Fetch Unsplash con clave personalizada y manejo de HTTP error
   await new Promise((resolve) => {
@@ -381,9 +477,9 @@ test("background.js construye URLs de Unsplash, inyecta en orden y protege pesta
       (res) => {
         assert.equal(res.ok, true);
         assert.deepStrictEqual(
-    JSON.parse(JSON.stringify(res.data)),
-    { results: [{ id: "1" }] }
-  );
+          JSON.parse(JSON.stringify(res.data)),
+          { results: [{ id: "1" }] }
+        );
         assert.match(calls.fetch[0].url, /client_id=custom-user-key-123/);
         resolve();
       }
@@ -576,6 +672,18 @@ test("export-modal.js sanitiza nombres, evita XSS via textContent y maneja accio
   assert.equal(buttons[1].textContent, "Descargar .css");
   assert.equal(buttons[2].textContent, "Limpiar cambios");
 
+  // Cambiar a pestaña Tailwind en modal multipestaña
+  const tabs = modalHandle.overlay.children[0].children[0].children[1].children;
+  assert.equal(tabs.length, 5);
+  tabs[1].click();
+  assert.equal(modalHandle.getActiveFormat(), "tailwind");
+  assert.match(codeHost.textContent, /text-\[#ff0000\]|text-red/);
+  tabs[4].click();
+  assert.equal(modalHandle.getActiveFormat(), "ai");
+  assert.match(codeHost.textContent, /Contexto de Estilo Visual/);
+  tabs[0].click();
+  assert.equal(codeHost.textContent, xssPayload);
+
   buttons[0].click();
   await Promise.resolve();
   assert.equal(copiedTexts[0], xssPayload);
@@ -598,6 +706,83 @@ test("export-modal.js sanitiza nombres, evita XSS via textContent y maneja accio
   modalHandle2.overlay.children[0].children[2].children[2].click();
   assert.equal(clearCalled, true);
   assert.equal(modalHandle2.overlay.parentNode, null);
+});
+
+test("wcag-contrast, design-tokens, tailwind-converter, css-rule-engine, ai-export y styles-store", () => {
+  // 1. Contraste WCAG
+  const blackOnWhite = evaluateContrast("#000000", "#ffffff");
+  assert.equal(blackOnWhite.passAAA, true);
+  assert.equal(blackOnWhite.ratioRounded, 21);
+
+  const lowContrast = evaluateContrast("#94a3b8", "#ffffff");
+  assert.equal(lowContrast.passAA, false);
+  const fixed = suggestAccessibleColor("#94a3b8", "#ffffff", 4.5);
+  assert.equal(evaluateContrast(fixed, "#ffffff").passAA, true);
+
+  assert.deepEqual(parseCssColor("rgba(255, 0, 128, 0.5)"), { r: 255, g: 0, b: 128, a: 0.5 });
+  const matrix = buildContrastMatrix(["#0f172a", "#ffffff", "#38bdf8"]);
+  assert.equal(matrix.length, 3);
+
+  // 2. Design Tokens
+  const sampleTokens = {
+    customProperties: [{ name: "--brand", value: "#8b3dff", isColor: true }],
+    palette: ["#0f172a", "#ffffff"],
+    fonts: [{ value: "Inter", count: 5 }],
+    fontSizes: [{ value: "16px", count: 5 }],
+    radii: [{ value: "12px", count: 3 }],
+  };
+  assert.match(tokensToCssRoot(sampleTokens), /--brand: #8b3dff;/);
+  const dtcg = JSON.parse(tokensToDtcgJson(sampleTokens));
+  assert.equal(dtcg.color.brand.$type, "color");
+  assert.equal(dtcg.color.brand.$value, "#8b3dff");
+
+  // 3. Tailwind Converter
+  assert.equal(cssDeclarationToTailwind("display", "flex"), "flex");
+  assert.equal(cssDeclarationToTailwind("column-gap", "16px"), "gap-x-4");
+  assert.equal(cssDeclarationToTailwind("aspect-ratio", "16 / 9"), "aspect-video");
+  assert.equal(cssDeclarationToTailwind("backdrop-filter", "blur(12px)"), "backdrop-blur-[12px]");
+  const tw = cssTextToTailwind(`.card { padding: 16px; border-radius: 12px; }\n@media (min-width: 768px) { .card { display: grid; } }`);
+  assert.match(tw, /p-4/);
+  assert.match(tw, /rounded-xl/);
+  assert.match(tw, /md:grid/);
+
+  // 4. CssRuleEngine + @keyframes + Undo/Redo
+  const eng = new CssRuleEngine();
+  eng.setProperty(".btn", "padding", "12px 20px");
+  eng.applyAnimationPreset(".btn", "llimphi-fade-in");
+  const serialized = eng.serializeCss();
+  assert.match(serialized, /@keyframes llimphi-fade-in/);
+  assert.match(serialized, /padding: 12px 20px;/);
+  assert.equal(eng.undo(), true);
+  assert.equal(eng.undo(), true);
+  assert.equal(eng.serializeCss(), "");
+  assert.equal(eng.redo(), true);
+  assert.match(eng.serializeCss(), /padding: 12px 20px;/);
+
+  // 5. AI Diff + Prompt
+  const diff = computeStyleDiff(
+    { ".btn": { color: "#94a3b8" } },
+    { ".btn": { color: "#111827" } }
+  );
+  assert.match(diff, /-\s+color: #94a3b8;/);
+  assert.match(diff, /\+\s+color: #111827;/);
+  const aiMd = generateAiContextPrompt({
+    url: "https://example.com",
+    selector: ".btn",
+    cssText: ".btn { color: #111827; }",
+    diffText: diff,
+    tailwindText: tw,
+    htmlSnapshot: '<button class="btn">Enviar</button>',
+  });
+  assert.match(aiMd, /## Diff de Propiedades/);
+  assert.match(aiMd, /## Clases Tailwind CSS/);
+
+  // 6. Unified Styles Store
+  const migrated = normalizeSiteEntry(null, { css: "body{margin:0}", updatedAt: 100 });
+  assert.equal(getActiveProfile(migrated).css, "body{margin:0}");
+  const created = createProfile(migrated, "Tema Oscuro");
+  assert.equal(created.siteEntry.activeProfileId, "tema-oscuro");
+  assert.equal(getActiveProfile(created.siteEntry).name, "Tema Oscuro");
 });
 
 test("editor.html, CSS y llimphi.js eliminan deuda WordPress/CORS y habilitan nuevas funciones", () => {
@@ -624,6 +809,12 @@ test("editor.html, CSS y llimphi.js eliminan deuda WordPress/CORS y habilitan nu
   assert.ok(html.includes("id='object-fit-group'"));
   assert.ok(html.includes("id=\"llimphi-reset-site-styles\""));
   assert.ok(html.includes("id=\"llimphi-unsplash-key-input\""));
+  assert.ok(html.includes("id=\"llimphi-classic-profile-select\""));
+  assert.ok(html.includes("id=\"llimphi-classic-auto-apply\""));
+  assert.ok(html.includes("id=\"llimphi-classic-readability\""));
+  assert.ok(html.includes("id=\"llimphi-tokens-a11y-content\""));
+  assert.doesNotMatch(html, /llimphi-text-edit-btn/);
+  assert.doesNotMatch(html, /llimphi-presets-group/);
   assert.ok(html.includes("role='button' tabindex='0'") || html.includes('role="button" tabindex="0"'));
 
   // Desbloqueo en llimphi.css y estilos nuevos

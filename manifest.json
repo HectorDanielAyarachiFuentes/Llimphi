@@ -38,10 +38,23 @@
   "host_permissions": [
     "https://api.unsplash.com/*"
   ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "commands": {
+    "toggle-editor": {
+      "suggested_key": {
+        "default": "Alt+Shift+L"
+      },
+      "description": "Abrir o cerrar Llimphi en la pestaña actual"
+    }
+  },
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' https://api.unsplash.com https://fonts.googleapis.com https://fonts.gstatic.com; img-src 'self' data: https://images.unsplash.com;"
   },
   "background": {
+    "service_worker": "background.js",
     "scripts": ["background.js"]
   },
   "web_accessible_resources": [

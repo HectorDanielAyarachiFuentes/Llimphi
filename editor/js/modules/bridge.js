@@ -27,6 +27,8 @@
         hostname: parsed.hostname || config.hostname,
         prefs: parsed.prefs && typeof parsed.prefs === "object" ? parsed.prefs : {},
         siteStyles: parsed.siteStyles || null,
+        siteEntry: parsed.siteEntry || null,
+        presets: Array.isArray(parsed.presets) ? parsed.presets : [],
         googleFonts: parsed.googleFonts || null,
         gradients: parsed.gradients || null,
         hasCustomUnsplashKey: Boolean(parsed.hasCustomUnsplashKey),
@@ -140,6 +142,30 @@
       return sendRequest("UNSPLASH_FETCH", {
         query: query || "",
         page: page || 1,
+      });
+    },
+    switchProfile: function (profileId) {
+      return sendRequest("SWITCH_PROFILE", { profileId: profileId }).then(function (siteEntry) {
+        if (siteEntry) config.siteEntry = siteEntry;
+        return siteEntry;
+      });
+    },
+    createProfile: function (name) {
+      return sendRequest("CREATE_PROFILE", { name: name }).then(function (siteEntry) {
+        if (siteEntry) config.siteEntry = siteEntry;
+        return siteEntry;
+      });
+    },
+    savePreset: function (preset) {
+      return sendRequest("SAVE_PRESET", { preset: preset }).then(function (presets) {
+        if (Array.isArray(presets)) config.presets = presets;
+        return presets;
+      });
+    },
+    setAutoApply: function (enabled) {
+      return sendRequest("SET_AUTO_APPLY", { enabled: Boolean(enabled) }).then(function (siteEntry) {
+        if (siteEntry) config.siteEntry = siteEntry;
+        return siteEntry;
       });
     },
   };

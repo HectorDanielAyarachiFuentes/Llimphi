@@ -6366,10 +6366,16 @@
                 enableSnippets: !1,
                 fontSize: "14px"
         }), n.container.style.lineHeight = "19px";
+        function createCssSessionWithoutWorker() {
+                var s = ace.createEditSession("");
+                s.setUseWorker(!1);
+                s.setMode("ace/mode/css");
+                return s;
+        }
         var b = {
-                        singleData: ace.createEditSession("", "ace/mode/css"),
-                        templateData: ace.createEditSession("", "ace/mode/css"),
-                        globalData: ace.createEditSession("", "ace/mode/css")
+                        singleData: createCssSessionWithoutWorker(),
+                        templateData: createCssSessionWithoutWorker(),
+                        globalData: createCssSessionWithoutWorker()
                 },
                 x = 0;
         window.leftBarSize = !1, window.setSelector = !1, window.separator = " ", window.minCrpdSlctr = !1, window.YellowDelay = 5, window
@@ -9936,6 +9942,37 @@
                                                 comments: window.selectorComments || {}
                                         });
                                 }, 350);
+                        };
+
+                        window.__llimphiGetLiveCss = function() {
+                                var liveEl = Gi.find("#wyp-live-css-data");
+                                return liveEl.length ? liveEl.text() : Et(!0, "global", !1);
+                        };
+
+                        window.__llimphiSetLiveCss = function(cssText, skipPersist) {
+                                var val = typeof cssText === "string" ? cssText : "";
+                                if (!val.trim()) {
+                                        window.ypData["wyp-need-to-process"] = !1;
+                                        Gi.find("#wyp-live-css-data").remove();
+                                        r("", "global", "a");
+                                        n.setValue("");
+                                        o(".wyp-save-btn").addClass("wyp-disabled").removeClass("waiting-for-save");
+                                } else {
+                                        V(val);
+                                        n.setValue(val, 1);
+                                }
+                                we();
+                                A() && he(!0);
+                                window.ypData["vsl-css-vi-active"] && (Yt(), Zt());
+                                yt("all");
+                                $();
+                                if (!skipPersist && typeof window.__llimphiSchedulePersist === "function") {
+                                        window.__llimphiSchedulePersist();
+                                }
+                        };
+
+                        window.__llimphiNotify = function(title, text, id) {
+                                Li(title || "", text || "", id || "llimphiClassicNotice");
                         };
 
                         o("#llimphi-reset-site-styles").on("click", function() {

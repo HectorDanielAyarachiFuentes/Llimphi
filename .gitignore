@@ -1,0 +1,4 @@
+node_modules/
+scratch/
+playwright-profile/
+.DS_Store

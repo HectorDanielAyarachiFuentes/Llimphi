@@ -524,6 +524,22 @@
 
 			<li class="left-sublist-border"></li>
 
+			<li class="llimphi-settings-action llimphi-profile-settings">
+				<label for="llimphi-classic-profile-select">Perfil del sitio</label>
+				<div class="llimphi-classic-profile-row">
+					<select id="llimphi-classic-profile-select"></select>
+					<button type="button" id="llimphi-classic-new-profile-toggle" title="Nuevo perfil">+</button>
+				</div>
+				<div id="llimphi-classic-new-profile-row" class="llimphi-classic-profile-row" hidden>
+					<input type="text" id="llimphi-classic-new-profile-input" placeholder="Nombre del perfil">
+					<button type="button" id="llimphi-classic-new-profile-save">OK</button>
+				</div>
+			</li>
+
+			<li class="llimphi_auto_apply_checkbox">Auto-aplicar en este sitio <label class="interface-settings-switch"><input type="checkbox" id="llimphi-classic-auto-apply"><span class="interface-settings-slider"></span></label></li>
+
+			<li class="llimphi-settings-action"><button type="button" id="llimphi-classic-readability" class="llimphi-settings-btn">Alternar Modo Lectura</button></li>
+
 			<li class="llimphi-settings-action"><button type="button" id="llimphi-reset-site-styles" class="llimphi-settings-btn">Limpiar estilos guardados del sitio</button></li>
 
 			<li class="basic hide-panel-hint"><strong>Consejo</strong>: Oculta los paneles del editor con la tecla H.</li>
@@ -533,9 +549,18 @@
 		
 		<div class="advanced-info-box">
 			<div class="advanced-info-box-menu">
-				<span class="advance-info-btns element-btn">Elemento</span> <span class="advance-info-btns design-btn">Página</span>
+				<span class="advance-info-btns element-btn">Elemento</span> <span class="advance-info-btns design-btn">Página</span> <span class="advance-info-btns tokens-a11y-btn" role="button" tabindex="0">Tokens / A11y</span>
 			</div>
 			<div class="advanced-info-box-inner">
+
+				<div id="llimphi-tokens-a11y-content" class="advanced-info-box-content" style="display:none;">
+					<h3>Contraste y Estados (:hover/:focus)</h3>
+					<div id="llimphi-info-state-a11y">Selecciona un elemento para auditar sus estados.</div>
+					<h3>Variables CSS (:root)</h3>
+					<div id="llimphi-info-root-vars"></div>
+					<h3>Matriz de Contraste WCAG</h3>
+					<div id="llimphi-info-contrast-matrix"></div>
+				</div>
 
 				<div class="typography-content advanced-info-box-content">
 
