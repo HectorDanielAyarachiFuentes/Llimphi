@@ -171,6 +171,11 @@ test("manifest.json cumple permisos mínimos MV3 y compatibilidad Firefox", () =
   assert.equal(manifest.author, "Hector Daniel Ayarachi Fuentes");
   assert.deepEqual(manifest.background, { scripts: ["background.js"] });
   assert.ok(manifest.browser_specific_settings?.gecko?.id);
+  assert.ok(manifest.action?.default_title);
+  for (const size of ["16", "32", "48", "128"]) {
+    assert.ok(manifest.icons?.[size], `Falta icons["${size}"] en manifest.json`);
+    assert.ok(manifest.action?.default_icon?.[size], `Falta action.default_icon["${size}"] en manifest.json`);
+  }
 });
 
 test("todos los recursos referenciados y JSONs existen y son válidos", () => {
@@ -219,6 +224,25 @@ test("todos los recursos referenciados y JSONs existen y son válidos", () => {
     manifest.web_accessible_resources?.[0]?.resources?.includes("editor/*"),
     "web_accessible_resources debe incluir editor/*"
   );
+
+  // Validar encabezados y dimensiones reales de iconos PNG y SVG
+  const pngSig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  for (const [sizeKey, relIcon] of Object.entries(manifest.icons || {})) {
+    const absIcon = path.join(ROOT_DIR, relIcon);
+    assert.ok(fs.existsSync(absIcon), `Falta icono ${relIcon}`);
+    const buf = fs.readFileSync(absIcon);
+    assert.ok(buf.subarray(0, 8).equals(pngSig), `${relIcon} debe ser un PNG real`);
+    const width = buf.readUInt32BE(16);
+    const height = buf.readUInt32BE(20);
+    assert.equal(width, Number(sizeKey), `Ancho incorrecto en ${relIcon}`);
+    assert.equal(height, Number(sizeKey), `Alto incorrecto en ${relIcon}`);
+  }
+  const rootPng = fs.readFileSync(path.join(ROOT_DIR, "icon.png"));
+  assert.ok(rootPng.subarray(0, 8).equals(pngSig), "icon.png debe ser un PNG real");
+  for (const svgRel of ["icon.svg", "editor/icons/icon.svg"]) {
+    const svgBody = readRepoFile(svgRel);
+    assert.match(svgBody, /<svg\b[^>]*viewBox="0 0 128 128"/);
+  }
 });
 
 test("todos los archivos JS modificados compilan sin errores de sintaxis", () => {
@@ -593,6 +617,8 @@ test("editor.html, CSS y llimphi.js eliminan deuda WordPress/CORS y habilitan nu
   assert.doesNotMatch(html, /class='editor-tabs single-tab'/);
 
   // CSS moderno y controles accesibles
+  assert.ok(html.includes('<link rel="icon" type="image/svg+xml" href="%%EDITOR_URL%%icons/icon.svg">'));
+  assert.ok(html.includes('<link rel="icon" type="image/png" sizes="32x32" href="%%EDITOR_URL%%icons/icon-32.png">'));
   assert.ok(html.includes("class='gap-section'"));
   assert.ok(html.includes("id='aspect-ratio-group'"));
   assert.ok(html.includes("id='object-fit-group'"));
