@@ -23,10 +23,9 @@
   "permissions": [
     "activeTab",
     "scripting",
-    "cookies"
+    "storage"
   ],
   "host_permissions": [
-    "https://github.com/HectorDanielAyarachiFuentes/*",
     "https://api.unsplash.com/*"
   ],
   "content_security_policy": {

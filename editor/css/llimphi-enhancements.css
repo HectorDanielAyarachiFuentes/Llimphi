@@ -1,0 +1,212 @@
+/* Llimphi enhancements: modern CSS groups, Export modal UI, accessibility & bMode polish */
+
+/* Modern layout gap group visible for both Flexbox containers and CSS Grid containers */
+body:not(.wyp-flex-container):not(.wyp-grid-element) .gap-section {
+  display: none;
+}
+
+.gap-section {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #e6e6e6;
+}
+
+body.wyp-ani-cre .gap-section {
+  opacity: 0.7 !important;
+  cursor: default !important;
+  pointer-events: none !important;
+}
+
+/* Clear input button unlocked in browser extension mode */
+.wyp-b-mode .wyp-clear-btn {
+  right: 6px;
+}
+
+.wyp-b-mode .ed-pnl .in-wr:not(.empty-input) input {
+  padding-right: 28px !important;
+}
+
+/* CSS Export modal enhancements */
+.yellow-overlay.yellow-alert-bmode {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+}
+
+.yellow-alert-bmode .yellow-alert {
+  position: static !important;
+  transform: none !important;
+  margin: 0 auto !important;
+  width: 620px;
+  max-width: calc(100vw - 32px) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.yellow-alert-bmode .yellow-alert .export-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.yellow-alert-bmode .yellow-alert button.cly {
+  position: static;
+  background-color: transparent;
+  border: none;
+  padding: 0;
+  margin: 0;
+  appearance: none;
+  flex-shrink: 0;
+}
+
+.yellow-alert-bmode .yellow-alert button.cly:hover {
+  opacity: 1;
+}
+
+.yellow-alert-bmode .yellow-alert #b-mode-css {
+  width: 100% !important;
+  height: 300px;
+  max-height: 58vh;
+  white-space: pre;
+}
+
+.llimphi-export-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 14px;
+  background-color: #262626;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  flex-wrap: wrap;
+}
+
+.llimphi-export-btn {
+  appearance: none;
+  border: 1px solid #555;
+  background-color: #3d3d3d;
+  color: #f2f2f2;
+  border-radius: 4px;
+  padding: 7px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.llimphi-export-btn:hover {
+  background-color: #4a4a4a;
+  border-color: #6b6b6b;
+}
+
+.llimphi-export-primary {
+  background-color: #1f7aec;
+  border-color: #1f7aec;
+  color: #ffffff;
+}
+
+.llimphi-export-primary:hover {
+  background-color: #1968cc;
+  border-color: #1968cc;
+}
+
+.llimphi-export-primary.is-copied {
+  background-color: #208c54;
+  border-color: #208c54;
+}
+
+.llimphi-export-danger {
+  margin-right: auto;
+  background-color: transparent;
+  border-color: #7d3a3a;
+  color: #f39a9a;
+}
+
+.llimphi-export-danger:hover {
+  background-color: #662727;
+  border-color: #9e4747;
+  color: #ffffff;
+}
+
+/* Settings menu site reset button */
+.interface-settings li.llimphi-settings-action {
+  padding: 6px 14px;
+}
+
+.llimphi-settings-btn {
+  width: 100%;
+  appearance: none;
+  border: 1px solid #d4d4d4;
+  background-color: #f7f7f7;
+  color: #333333;
+  border-radius: 4px;
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.llimphi-settings-btn:hover {
+  background-color: #feecec;
+  border-color: #e09a9a;
+  color: #a12626;
+}
+
+/* Custom Unsplash API key input row */
+.llimphi-unsplash-key-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+#llimphi-unsplash-key-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 4px 8px;
+  font-size: 11px;
+  border: 1px solid #d0d0d0;
+  border-radius: 3px;
+  background-color: #ffffff;
+  color: #333333;
+  box-sizing: border-box;
+}
+
+#llimphi-unsplash-key-save {
+  appearance: none;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid #1f7aec;
+  border-radius: 3px;
+  background-color: #1f7aec;
+  color: #ffffff;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+#llimphi-unsplash-key-save:hover {
+  background-color: #1968cc;
+  border-color: #1968cc;
+}
+
+/* Keyboard accessibility focus rings */
+.leftbar-button:focus-visible,
+.wyp-button:focus-visible,
+.wyp-button-manage:focus-visible,
+.wf-close-btn-link:focus-visible,
+.wyp-clear-btn:focus-visible,
+.llimphi-export-btn:focus-visible,
+.llimphi-settings-btn:focus-visible,
+.yellow-alert-bmode .yellow-alert button.cly:focus-visible,
+#llimphi-unsplash-key-save:focus-visible,
+[role="button"][tabindex="0"]:focus-visible {
+  outline: 2px solid #2684ff;
+  outline-offset: 2px;
+}

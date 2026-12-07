@@ -200,6 +200,11 @@
         }
 
         function v(e, t) {
+                if (window.bMode && window.__llimphiBridge) {
+                        var normalized = "true" === t ? !0 : "false" === t ? !1 : t;
+                        window.__llimphiBridge.savePref(e, normalized);
+                        return !1;
+                }
                 return !(window.ypData.demo_mode || window.bMode) && void o.post(ajaxurl, {
                         action: "wyp_live_save_option",
                         wyp_option_name: e,
@@ -213,20 +218,41 @@
         }
 
         function k(e, t) {
-                var a, i, n;
-                a = o("<div class='yellow-overlay'><div class='yellow-alert'></div></div>"), e.title && a.find(".yellow-alert").append("<h2>" + e
-                        .title + "</h2>"), e.text && a.find(".yellow-alert").append("<p>" + e.text + "</p>"), e.customClass && a.addClass(e
-                        .customClass), e.showInput && a.find(".yellow-alert").append("<input type=\"text\" />"), !0 !== e.noButton && a.find(
-                        ".yellow-alert").append("<div class='button-container'></div>"), !0 !== e.noButton && e.showCancelButton && (i = o(
-                        "<span class='cancel'>Cancel</span>"), a.find(".button-container").append(i), i.on("click", function() {
-                        tn.find(".yellow-overlay").remove()
-                })), !0 !== e.noButton && (n = o("<span>Ok!</span>"), a.find(".button-container").append(n), e.confirmButtonText && n.text(e
-                        .confirmButtonText), e.confirmButtonColor && n.css("background-color", e.confirmButtonColor)), tn.find(
-                        ".yellow-overlay").remove(), tn.append(a), setTimeout(function() {
-                        a.css("opacity", "1")
-                }, 5), n.on("click", function() {
-                        t && t(), tn.find(".yellow-overlay").remove()
-                })
+                var a, i, n, h2, pEl;
+                a = o("<div class='yellow-overlay'><div class='yellow-alert'></div></div>");
+                if (e.title) {
+                        h2 = o("<h2></h2>").text(String(e.title));
+                        a.find(".yellow-alert").append(h2);
+                }
+                if (e.text) {
+                        pEl = o("<p></p>").text(String(e.text));
+                        a.find(".yellow-alert").append(pEl);
+                }
+                if (e.customClass) a.addClass(e.customClass);
+                if (e.showInput) a.find(".yellow-alert").append("<input type=\"text\" />");
+                if (!0 !== e.noButton) {
+                        a.find(".yellow-alert").append("<div class='button-container'></div>");
+                        if (e.showCancelButton) {
+                                i = o("<span class='cancel'>Cancelar</span>");
+                                a.find(".button-container").append(i);
+                                i.on("click", function() {
+                                        tn.find(".yellow-overlay").remove();
+                                });
+                        }
+                        n = o("<span>Aceptar</span>");
+                        a.find(".button-container").append(n);
+                        if (e.confirmButtonText) n.text(String(e.confirmButtonText));
+                        if (e.confirmButtonColor) n.css("background-color", e.confirmButtonColor);
+                        n.on("click", function() {
+                                t && t();
+                                tn.find(".yellow-overlay").remove();
+                        });
+                }
+                tn.find(".yellow-overlay").remove();
+                tn.append(a);
+                setTimeout(function() {
+                        a.css("opacity", "1");
+                }, 5);
         }
 
         function C() {
@@ -435,7 +461,7 @@
                 }), o(".info-color-scheme-list > div").on("mouseenter", function() {
                         o(this).attr("data-original-title", Pi(o(this).attr("data-color"))).tooltip("fixTitle").tooltip("show")
                 }), o(".info-color-scheme-list > div").on("click", function() {
-                        o(this).attr("data-original-title", "Copied!").tooltip("fixTitle").tooltip("show")
+                        o(this).attr("data-original-title", "¡Copiado!").tooltip("fixTitle").tooltip("show")
                 }), o(".info-color-scheme-list > div").on("mouseleave", function() {
                         o(this).tooltip("hide")
                 }), new ClipboardJS(".info-image-list img", {
@@ -449,9 +475,9 @@
                         container: ".advanced-info-box-inner",
                         html: !0
                 }), o(".info-image-list img").on("mouseenter", function() {
-                        o(this).attr("data-original-title", "Copy URL").tooltip("fixTitle").tooltip("show")
+                        o(this).attr("data-original-title", "Copiar URL").tooltip("fixTitle").tooltip("show")
                 }), o(".info-image-list img").on("click", function() {
-                        o(this).attr("data-original-title", "Copied!").tooltip("fixTitle").tooltip("show")
+                        o(this).attr("data-original-title", "¡Copiado!").tooltip("fixTitle").tooltip("show")
                 }), o(".info-image-list img").on("mouseleave", function() {
                         o(this).tooltip("hide")
                 })
@@ -462,16 +488,17 @@
         }
 
         function R(e, t) {
-                var a = "",
-                        i = new Date;
-                i.setTime(i.getTime() + 31536000000), a = "; expires=" + i.toUTCString(), document.cookie = e + "=" + t + a + "; path=/"
+                if (window.__llimphiBridge) {
+                        window.__llimphiBridge.savePref(e, parseInt(t, 10));
+                }
         }
 
         function I(e, t) {
-                for (var a = e + "=", n = document.cookie.split(";"), s = 0, r; s < n.length; s++) {
-                        for (r = n[s];
-                                " " == r.charAt(0);) r = r.substring(1, r.length);
-                        if (0 == r.indexOf(a)) return parseInt(r.substring(a.length, r.length))
+                if (window.__llimphiBridge) {
+                        var stored = window.__llimphiBridge.getPref(e, null);
+                        if (stored !== null && stored !== void 0 && !isNaN(parseInt(stored, 10))) {
+                                return parseInt(stored, 10);
+                        }
                 }
                 return window.ypData["wyp-fix-pan"] && "visualManagerWidth" == e ? parseInt(o(".ed-pnl").width()) : parseInt(t)
         }
@@ -771,11 +798,14 @@
                 0 === Gi.find("#wyp-live-css-data").length && St().after("<style id='wyp-live-css-data'></style>"), e = Ne(e), zi(e), window.ypData[
                         "wyp-need-to-process"] = !0, Gi.find("#wyp-live-css-data").text(e), St().empty(), Gi.find(".wyp-live-css").remove(), o(
                         ".wyp-save-btn").text(qi.save).removeClass("wyp-disabled").addClass("waiting-for-save"), St().addClass(
-                        "wyp-data-updated"), o(".active-customizing-list").addClass("customizing-type-updated")
+                        "wyp-data-updated"), o(".active-customizing-list").addClass("customizing-type-updated");
+                if (typeof window.__llimphiSchedulePersist === "function") {
+                        window.__llimphiSchedulePersist();
+                }
         }
 
         function U() {
-                if (!1 === n.session.getUndoManager().hasUndo()) return Li("", "There's nothing else to undo", "undoRedoNote"), !1;
+                if (!1 === n.session.getUndoManager().hasUndo()) return Li("", "No hay nada más para deshacer", "undoRedoNote"), !1;
                 if (Bi("undoRedoNote"), O() || D() || z() || window.ypData["wyp-processing-now"]) return !1;
                 if (S()) return k({
                         title: qi.sorry,
@@ -794,7 +824,7 @@
         }
 
         function q() {
-                if (!1 === n.session.getUndoManager().hasRedo()) return Li("", "There's nothing else to redo", "undoRedoNote"), !1;
+                if (!1 === n.session.getUndoManager().hasRedo()) return Li("", "No hay nada más para rehacer", "undoRedoNote"), !1;
                 if (Bi("undoRedoNote"), O() || D() || z() || window.ypData["wyp-processing-now"]) return !1;
                 if (S()) return k({
                         title: qi.sorry,
@@ -1457,7 +1487,8 @@
                                 t = e.parents(".op-g"),
                                 a = t.attr("data-css"),
                                 n = t.find("textarea");
-                        n = !1 == /^(http|chrome-extension)/g.test(n.val()) ? JSON.parse(decodeURIComponent(n.val())) : n.val(), e
+                        var preloadedFonts = "font-family" == a && window.__llimphiBridge && window.__llimphiBridge.getConfig().googleFonts;
+                        n = preloadedFonts ? preloadedFonts : (!1 == /^(http|chrome-extension|moz-extension)/i.test(n.val()) ? JSON.parse(decodeURIComponent(n.val())) : n.val()), e
                                 .catcomplete({
                                         source: n,
                                         delay: 0,
@@ -1926,8 +1957,8 @@
                         t;
                 return (J(e) ? (t = {}, t.width = 0, t.height = 0) : t = e.getBoundingClientRect(), 0 == t.width && 0 == t.height) ? (clearTimeout(
                         window.SelectedElHidden), window.SelectedElHidden = setTimeout(function() {
-                        C() && (!Ji.hasClass("wyp-ele-n-vis") && Li("The Element Is Hidden",
-                                        "The selected element is hidden in the current screen size.", "selectedElement"
+                        C() && (!Ji.hasClass("wyp-ele-n-vis") && Li("Elemento oculto",
+                                        "El elemento seleccionado está oculto en el tamaño de pantalla actual.", "selectedElement"
                                         ), Ji.addClass("wyp-ele-n-vis"))
                 }, 600), !1) : void(clearTimeout(window.SelectedElHidden), Bi("selectedElement"), Ji.removeClass("wyp-ele-n-vis"), Ia(
                         ".wyp-selected", "wyp-selected-boxed"), ti(), ii())
@@ -2030,13 +2061,13 @@
                                                 if (v = u.match(/:/g), b = u.match(/\;/g), v && b && 0 < v.length && b.length === v.length);
                                                 else if (!/^(\s+)?([^\:]+\:[^\;]+)/.test(u)) {
                                                 d = {
-                                                        text: "Invalid CSS property at line " + (c + p + 1),
+                                                        text: "Propiedad CSS inválida en la línea " + (c + p + 1),
                                                         index: c + 1
                                                 };
                                                 break
                                         } else if (!1 == a[c + 1] || !1 == /^[^\:\;]+$/g.test(a[c + 1].replace(/\/\*([^\n]+)?\*\//g, ""))) {
                                                 d = {
-                                                        text: "expected character: ; at line " + (c + p + 1),
+                                                        text: "se esperaba ; en la línea " + (c + p + 1),
                                                         index: c + 1
                                                 };
                                                 break
@@ -2045,13 +2076,13 @@
                                         if (v = u.match(/:/g), b = u.match(/\;/g), v && b && 0 < v.length && b.length === v.length);
                                         else if (!/^(\s+)?([^\:]+\:[^\;]+)/.test(u)) {
                                         d = {
-                                                text: "Invalid CSS property at line " + (c + p + 1),
+                                                text: "Propiedad CSS inválida en la línea " + (c + p + 1),
                                                 index: c + 1
                                         };
                                         break
                                 } else if (!1 == a[c + 1] || !1 == /^[^\:\;]+$/g.test(a[c + 1].replace(/\/\*([^\n]+)?\*\//g, ""))) {
                                         d = {
-                                                text: "expected character: ; at line " + (c + p + 1),
+                                                text: "se esperaba ; en la línea " + (c + p + 1),
                                                 index: c + 1
                                         };
                                         break
@@ -2061,20 +2092,20 @@
                                         if (/^(\s+)?\@(keyframes|-webkit-keyframes|-moz-keyframes|-o-keyframes|media|supports|-webkit-supports|-moz-supports|-o-supports|document|-webkit-document|-moz-document|-o-document)/g
                                                 .test(u)) {
                                                 d = {
-                                                        text: "expected character: { at line " + (c + p + 1),
+                                                        text: "se esperaba { en la línea " + (c + p + 1),
                                                         index: c + 1
                                                 };
                                                 break
                                         } else if (!1 === /(\/\*|\*\/)/g.test(u))
                                         if (/^(\s+)?\@(charset|import|namespace)/.test(u)) {
                                                 d = {
-                                                        text: "unsupported feature at line " + (c + p + 1),
+                                                        text: "regla no soportada en la línea " + (c + p + 1),
                                                         index: c + 1
                                                 };
                                                 break
                                         } else {
                                                 d = {
-                                                        text: "expected character: { at line " + (c + p + 1),
+                                                        text: "se esperaba { en la línea " + (c + p + 1),
                                                         index: c + 1
                                                 };
                                                 break
@@ -2082,7 +2113,7 @@
                         }
                         if (1 < g && "function-open" !== l) {
                                 d = {
-                                        text: "unexpected character: { at line " + (c + p + 1),
+                                        text: "carácter inesperado { en la línea " + (c + p + 1),
                                         index: c + 1
                                 };
                                 break
@@ -2091,20 +2122,20 @@
                                 /^(\s+)?\@(keyframes|-webkit-keyframes|-moz-keyframes|-o-keyframes|supports|-webkit-supports|-moz-supports|-o-supports|document|-webkit-document|-moz-document|-o-document)/
                                 .test(u)) {
                                 d = {
-                                        text: "unsupported feature at line " + (c + p + 1),
+                                        text: "regla no soportada en la línea " + (c + p + 1),
                                         index: c + 1
                                 };
                                 break
                         }
                 }
                 d || (s.open > s.close ? d = {
-                        text: "expected character: } at line " + (c + p),
+                        text: "se esperaba } en la línea " + (c + p),
                         index: c
                 } : s.close > s.open ? d = {
-                        text: "unexpected character: } at line " + (c + p),
+                        text: "carácter inesperado } en la línea " + (c + p),
                         index: c
                 } : s.isComment && (d = {
-                        text: "expected character: */ at line " + (c + p),
+                        text: "se esperaba */ en la línea " + (c + p),
                         index: c
                 })), tn.removeClass("css-code-unvalid"), n.getSession().setAnnotations([]), d ? (tn.addClass("css-code-unvalid"), o(
                                 ".unvalid-css-error span").text(d.text), o(".unvalid-css-error").attr("data-error-index", d.index + p), n
@@ -2176,8 +2207,8 @@
                                 "transform" == t || "filter" == t || "backdrop-filter" == t || "opacity" == t || "display" == t || "cursor" == t ||
                                 "float" == t || "clear" == t || "visibility" == t || "pointer-events" == t || "overflow" == t)) {
                         var s = Va(t);
-                        if (K(s)) return null != a && !1 != a && "disable" != a && Li("Preserving Responsive Design",
-                                "The style was applied to a specific screen size to preserve the responsive design.", "responsiveLayout"
+                        if (K(s)) return null != a && !1 != a && "disable" != a && Li("Diseño Responsivo Protegido",
+                                "El estilo se aplicó a un tamaño de pantalla específico para preservar el diseño responsivo.", "responsiveLayout"
                                 ), s
                 }
                 return "desktop"
@@ -2361,20 +2392,6 @@
         }
 
         function tt(s, l, d, f, y, w, v) {
-                if (false) {
-                        if (150 < (parseInt(e()?.initial_style_counts) || 0) + (parseInt(e()?.local_counts) || 0)) return o(
-                                        ".wyp-info-modal .wyp-info-modal-top-inner h2").text("Consider Upgrading to the Professional Plan"), o(
-                                        ".wyp-info-modal .wyp-info-modal-top-inner p").text(
-                                        "A pro plan required for editing over 150 styles per month. Save time with a professional plan."), o(
-                                        ".wyp-info-modal .wyp-buy-link").attr("href",
-                                        "https://visualcsseditor.com/?utm_source=chrome-editor&utm_medium=wordpress-based-upgrade&utm_campaign=chrome-upgrade"
-                                        ), o(".wyp-info-modal .wyp-buy-link").text("See Pricing"), o(".wyp-info-modal .wyp-info-modal-close")
-                                .text("Maybe Later"), o(".wyp-info-modal .wyp-info-unlock-p").attr("style", "visibility:hidden;"), o(
-                                        ".wyp-info-modal .wyp-info-last-note").text("Get unlimited usage and premium customer support today."),
-                                o(".wyp-info-modal .activate-pro").attr("href", "https://visualcsseditor.com/sign-in"), o(
-                                        ".wyp-info-modal,.wyp-popup-background").fadeIn("fast"), !1;
-                        t("local_counts", (parseInt(e()?.local_counts) || 0) + 1)
-                }
                 "justify-content1" == l && (l = "justify-content"), null == w && (w = E()), null === s && (s = _a());
                 var b = _();
                 y = je(y, l, d), f = ca(l, f), ".s" == f && (f = "s"), -1 != f.indexOf("px") && (f = "px");
@@ -2650,8 +2667,8 @@
                 return setTimeout(function() {
                         !1 === CSS.supports(t, a) && !1 === CSS.supports("-webkit-" + t, a) && (p = !0, Gi.find("#wyp-fake-test-dom")
                                 .remove(), Ji.removeClass("wyp-imp-chk"), n.removeClass("wyp-no-wf"), !1 != s && null != s ? n
-                                .attr("style", s) : n.removeAttr("style"), l.resolve(p), Li("Something Went Wrong",
-                                        "The style is applied, but your browser doesn't support it or the style is not valid.",
+                                .attr("style", s) : n.removeAttr("style"), l.resolve(p), Li("Algo salió mal",
+                                        "El estilo se aplicó, pero tu navegador no lo soporta o la sintaxis no es válida.",
                                         "browserSupport"));
                         var i = n.css(t),
                                 d = r.css(t),
@@ -6068,7 +6085,10 @@
                                 n.setValue(a), e.removeClass("wyp-data-only-updated")
                         }), y(t), window.ypData["vsl-css-vi-active"] && !1 == e && (Yt(), Zt()), sa(), tn.removeClass(
                                 "wyp-history-delay"), window.ypData["wyp-css-ed-act"] && _e(), n.getSession().removeMarker(
-                                window.typeHereMarker), yt("all")
+                                window.typeHereMarker), yt("all");
+                        if (typeof window.__llimphiSchedulePersist === "function") {
+                                window.__llimphiSchedulePersist();
+                        }
                 }, t), setTimeout(function() {
                         $()
                 }, t + 20), A() && he(!0), 0 == o(".wyp-type-menu-link.done").length && (o(".wyp-type-menu-link").addClass("focus").addClass(
@@ -6158,23 +6178,40 @@
         }
 
         function Wi(e) {
-                var t, a, i;
+                var t, i;
                 t = o("#unsplash-search").val(), "" == t.trim() && (t = null);
-                window.getJsonNow = !0, a = null == t ? "https://api.unsplash.com/photos" : "https://api.unsplash.com/search/photos", a +=
-                        "?client_id=5746b12f75e91c251bddf6f83bd2ad0d658122676e9bd2444e110951f9a04af8", null != t && (a += "&query=" + t), null != e && (
-                                a += "&page=" + e), o.getJSON(a, function(e) {
-                                0 == e.total ? o(".wyp-unsplash-list").addClass("no-result") : o(".wyp-unsplash-list").removeClass("no-result"),
-                                        i = null == t ? e : e.results;
-                                var a;
-                                o.each(i, function(e, t) {
-                                        a = t.urls.thumb, o(".wyp-unsplash-list").append("<span style='background-color:" + t
-                                                .color + ";' data-id='" + t.id + "' data-regular='" + t.urls.regular +
-                                                "' data-small='" + t.urls.small + "' data-thumb='" + t.urls.thumb +
-                                                "' ><i>Upload</i></span>")
-                                }), window.getJsonNow = !1, Fi()
-                        }).fail(function() {
-                                Li("Error de Carga", "No se pudo cargar la librería JSON. (API de Unsplash)", "jsonError")
-                        })
+                window.getJsonNow = !0;
+                var fetchPromise = window.__llimphiBridge
+                        ? window.__llimphiBridge.fetchUnsplash(t || "", e || 1)
+                        : Promise.reject(new Error("Bridge no disponible"));
+
+                fetchPromise.then(function(payload) {
+                        var items = payload;
+                        if (0 == payload.total) {
+                                o(".wyp-unsplash-list").addClass("no-result");
+                        } else {
+                                o(".wyp-unsplash-list").removeClass("no-result");
+                        }
+                        i = null == t ? items : items.results;
+                        if (Array.isArray(i)) {
+                                o.each(i, function(_idx, item) {
+                                        var span = o("<span></span>")
+                                                .css("background-color", item.color || "#e5e5e5")
+                                                .attr("data-id", item.id || "")
+                                                .attr("data-regular", item.urls && item.urls.regular ? item.urls.regular : "")
+                                                .attr("data-small", item.urls && item.urls.small ? item.urls.small : "")
+                                                .attr("data-thumb", item.urls && item.urls.thumb ? item.urls.thumb : "");
+                                        var icon = o("<i></i>").text("Usar");
+                                        span.append(icon);
+                                        o(".wyp-unsplash-list").append(span);
+                                });
+                        }
+                        window.getJsonNow = !1;
+                        Fi();
+                }).catch(function() {
+                        window.getJsonNow = !1;
+                        Li("Error de Carga", "No se pudo cargar la librería de imágenes. (API de Unsplash)", "jsonError");
+                });
         }
 
         function Fi() {
@@ -6223,88 +6260,85 @@
                         demo_mode: !1,
                         "wyp-control-key-down": !1
                 }, window.bMode) {
+                var savedPrefs = window.__llimphiBridge ? window.__llimphiBridge.getConfig().prefs : {};
                 window.ypOption = {
-                        fixed_right_panel: !1,
-                        fixed_left_bar: !1,
+                        fixed_right_panel: Boolean(savedPrefs.fixed_right_panel),
+                        fixed_left_bar: Boolean(savedPrefs.fixed_left_bar),
                         hide_premium_options: !1,
-                        show_css_selector: !1,
-                        smart_responsive_technology: !0,
-                        smart_important_tag: !0,
-                        append_auto_comments: !0
+                        show_css_selector: Boolean(savedPrefs.show_css_selector),
+                        smart_responsive_technology: savedPrefs.smart_responsive_technology !== void 0 ? Boolean(savedPrefs.smart_responsive_technology) : !0,
+                        smart_important_tag: savedPrefs.smart_important_tag !== void 0 ? Boolean(savedPrefs.smart_important_tag) : !0,
+                        append_auto_comments: savedPrefs.append_auto_comments !== void 0 ? Boolean(savedPrefs.append_auto_comments) : !0
                 }, window.selectorComments = {};
-                var Ui = new URL(window.location);
-                Ui.searchParams.set("wyp", "1"), window.history.pushState({}, "", Ui), o(window).on("popstate", function() {
-                        location.reload()
-                })
         }
         var qi = {};
-        qi.back_to_menu = "Back to menu", qi.close_editor = "Close Editor", qi.saving = window.bMode ? "Export" : "Saving", qi.save = window.bMode ?
-                "Export" : "Save", qi.saved = window.bMode ? "Export" : "Saved", qi.unknown = "Unknown", qi.no_el_selected = "No element selected", qi
-                .live_preview_alert = "This tool is disabled in demo mode!", qi.live_preview_text =
-                "You can download the free version of the plugin and try on your site.", qi.save_alert = "Saving is disabled in demo mode!", qi
-                .list_notice = "The selected element is not a list item, Select a list item to edit styles.", qi.list_notice1 =
-                "Disable list style image property to use this property.", qi.display_notice =
-                "This property may not work, Set 'block' or 'inline-block' value to display option from extra section.", qi.absolute_notice =
-                "The absolute value could harm mobile view, Set absolute value just to high screen sizes with responsive tool.", qi.fixed_notice =
-                "The fixed value could harm mobile view, Set fixed value just to high screen sizes with responsive tool.", qi.negative_margin_notice =
-                "Negative margin value could break the website layout.", qi.high_position_notice =
-                "High position value could harm mobile view, Please apply this change only to large screen sizes using the responsive tool.", qi
-                .bg_img_notice_two = "Set a background image for using this feature.", qi.bg_img_notice_tree =
-                "Set a background color or image for using this feature.", qi.sure = "Are you sure you want to leave the page without saving?", qi
+        qi.back_to_menu = "Volver al menú", qi.close_editor = "Cerrar Editor", qi.saving = window.bMode ? "Exportar" : "Guardando", qi.save = window.bMode ?
+                "Exportar" : "Guardar", qi.saved = window.bMode ? "Exportar" : "Guardado", qi.unknown = "Desconocido", qi.no_el_selected = "Ningún elemento seleccionado", qi
+                .live_preview_alert = "Esta herramienta está desactivada en modo demo.", qi.live_preview_text =
+                "Puedes usar todas las herramientas en la versión completa.", qi.save_alert = "El guardado está desactivado en modo demo.", qi
+                .list_notice = "El elemento seleccionado no es un ítem de lista; selecciona un elemento de lista para editarlo.", qi.list_notice1 =
+                "Desactiva la imagen de lista para usar esta propiedad.", qi.display_notice =
+                "Esta propiedad puede no aplicarse; cambia Display a 'block' o 'inline-block' en la sección Extra.", qi.absolute_notice =
+                "El valor absoluto puede afectar la vista móvil; úsalo preferentemente en pantallas grandes con el modo responsivo.", qi.fixed_notice =
+                "El valor fijo puede afectar la vista móvil; úsalo preferentemente en pantallas grandes con el modo responsivo.", qi.negative_margin_notice =
+                "Un margen negativo puede alterar el diseño del sitio.", qi.high_position_notice =
+                "Un valor de posición elevado puede afectar la vista móvil; aplícalo solo en pantallas grandes usando el modo responsivo.", qi
+                .bg_img_notice_two = "Establece una imagen de fondo para usar esta propiedad.", qi.bg_img_notice_tree =
+                "Establece un color o imagen de fondo para usar esta propiedad.", qi.sure = "¿Seguro que quieres salir sin exportar tus cambios?", qi
                 .height_notice =
-                "The height property can cause conflict with the dynamic elements. Use min height and max height for dynamic contents.", qi.cantUndo =
-                "You can't undo the changes while creating a new animation. Click \"reset icon\" if you want to disable any option.", qi
-                .cantUndoAnimManager = "You can't undo the changes while animation manager on.", qi.cantEditor =
-                "You can't use the CSS editor while creating a new animation.", qi.allScenesEmpty =
-                "Please add properties to the scenes to play the animation.", qi.scene = "Scene", qi.closeAnim =
-                "Are you sure you want to close Animation Generator without saving?", qi.notice = "Notice", qi.warning = "Warning", qi.empty = "empty",
-                qi.style = "style", qi.type_not_available = "Can not be used on the current page.", qi.you_are_sure = "You are sure?", qi.delete_anim =
-                "Delete Animate", qi.welcome_pro = "Welcome to Pro Club!", qi.license_activated =
-                "License Activated! Thank you for your purchase. We are here to help! Check out <a href='https://llimphi.waspthemes.com/documentation/' target='_blank'>Plugin Docs</a> and join <a href='https://www.facebook.com/groups/Llimphis/' target='_blank'>Facebook Community</a>.",
-                qi.general = "General", qi.paragraph = "Paragraph", qi.heading_level = "Heading Level", qi.element_id = "Element ID", qi.tag = "Tag", qi
-                .affected_els = "Selected elements", qi.pseudo_class = "States&hellip;", qi.conditions = "Conditions&hellip;", qi.all_devices =
-                "All Devices", qi.delay = "Delay", qi.duration = "Duration", qi.delete_t = "Delete", qi.reset = "Reset", qi.add_new_anim =
-                "Add New Animate", qi.sorry = "Sorry.", qi.all_scenes_empty = "All scenes are empty.", qi.animation_name = "Save Animation", qi
-                .save_animation = "Save", qi.set_animation_name = "Set a name to the animation to save.", qi.scene_properties = "Scene Properties", qi
-                .no_property_yet = "No properties yet.", qi.save_error = "An error occurred while saving.", qi.save_error_msg =
-                "The server may be offline either server's maximum post limit is not enough. Please try again later.", qi.save_error_nonce_msg =
-                "Nonce verification has failed. Please copy the CSS data from the CSS Editor and refresh the page.", qi.save_error_authorized_msg =
-                "You do not have the authority to edit the site appearance or you may have logged out.", qi.save_error_json_msg =
-                "Unable to save CSS comments. You can fix this problem by resetting settings from WP Dashboard > Llimphi > Settings page.", qi
-                .define_breakpoints = "breakpoints", qi.breakpoint_size = "{$1}px and {$2} screens", qi.css_parse_error = "CSS Parse Error.", qi
+                "La altura fija puede causar conflictos con contenido dinámico. Usa Altura Mín. o Altura Máx. en su lugar.", qi.cantUndo =
+                "No puedes deshacer mientras creas una animación. Usa el icono de restablecer.", qi
+                .cantUndoAnimManager = "No puedes deshacer con el gestor de animaciones activo.", qi.cantEditor =
+                "No puedes usar el editor CSS mientras creas una animación.", qi.allScenesEmpty =
+                "Agrega propiedades a las escenas para reproducir la animación.", qi.scene = "Escena", qi.closeAnim =
+                "¿Seguro que quieres cerrar el generador de animaciones sin guardar?", qi.notice = "Aviso", qi.warning = "Advertencia", qi.empty = "vacío",
+                qi.style = "estilo", qi.type_not_available = "No disponible en esta página.", qi.you_are_sure = "¿Estás seguro?", qi.delete_anim =
+                "Eliminar animación", qi.welcome_pro = "Llimphi", qi.license_activated =
+                "Editor visual CSS activo.",
+                qi.general = "General", qi.paragraph = "Párrafo", qi.heading_level = "Nivel de encabezado", qi.element_id = "ID del elemento", qi.tag = "Etiqueta", qi
+                .affected_els = "Elementos seleccionados", qi.pseudo_class = "Estados&hellip;", qi.conditions = "Condiciones&hellip;", qi.all_devices =
+                "Todos los dispositivos", qi.delay = "Retraso", qi.duration = "Duración", qi.delete_t = "Eliminar", qi.reset = "Restablecer", qi.add_new_anim =
+                "Nueva animación", qi.sorry = "Aviso", qi.all_scenes_empty = "Todas las escenas están vacías.", qi.animation_name = "Guardar animación", qi
+                .save_animation = "Guardar", qi.set_animation_name = "Asigna un nombre a la animación.", qi.scene_properties = "Propiedades de escena", qi
+                .no_property_yet = "Sin propiedades todavía.", qi.save_error = "Ocurrió un error al guardar.", qi.save_error_msg =
+                "No se pudo completar la operación. Inténtalo nuevamente.", qi.save_error_nonce_msg =
+                "La verificación falló. Copia tu CSS desde el editor e inténtalo de nuevo.", qi.save_error_authorized_msg =
+                "No tienes permisos para guardar en este entorno.", qi.save_error_json_msg =
+                "No se pudieron guardar los comentarios CSS.", qi
+                .define_breakpoints = "puntos de quiebre", qi.breakpoint_size = "{$1}px y pantallas {$2}", qi.css_parse_error = "Error de sintaxis CSS", qi
                 .css_parse_error_text =
-                "The changes you made in the CSS editor seems to be invalid. To continue, undo changes with CMD + Z or fix this CSS error.", qi
-                .delete_media_query = "Do you want reset {$1} Media Query?", qi.delete_media_query_msg =
-                "This process will reset the media query just in the current customization type.", qi.active_breakpoint = "Active Breakpoint", qi
-                .review_breakpoint = "Review Breakpoint", qi.show_in_editor = "Show In CSS Editor", qi.parent_elements = "Parent Elements&hellip;", qi
-                .children_elements = "Child Elements&hellip;", qi.select_only_this = "Select Only This", qi.write_css = "Write CSS", qi.edit_selector =
-                "Edit Selector <span style='opacity: 0.6;margin-left: 4px;'>(F)</span>", qi.review_styles = "Review Styles", qi.reset_styles =
-                "Reset Styles&hellip;", qi.single = "Single&hellip;", qi.the_element = "Element", qi.child_elements = "Child Elements", qi.template =
-                "Template&hellip;", qi.global_t = "Global&hellip;", qi.leave = "Leave", qi.above_t = "larger", qi.below_t = "smaller", qi
-                .toggle_media_query_condition = "Toggle media query condition as {$1}", qi.customize_type_not_available =
-                "This customizing type can not be used on the current page.", qi.cursor_warning =
-                "This change does not appear in the editor, check it with Live Preview.", qi.reset_type_msg =
-                "You are sure to reset all styles in <strong>{$1} customization</strong>?", qi.reset_btn = "Yes, Reset!", qi.manager_msg1 =
-                "There is no style matching with the selected element.", qi.manager_msg2 = "Select an item to review matching styles.", qi
-                .manager_msg3 = "Single customization is empty.", qi.manager_msg4 = "Template customization is empty.", qi.manager_msg5 =
-                "Global customization is empty.", qi.manager_msg6 = "There is no style in this media query.", qi.manager_msg7 =
-                "There are no styles matching your search term.", qi.manager_msg8 = "No se encontraron estilos. Vuelve a revisar después de hacer algunas ediciones.", qi
-                .manager_msg9 = "All styles on the current page are listed below.", qi.manager_msg10 =
-                "The styles matching with the selected element are listed below.", qi.manager_msg11 = "Single Customization styles listed below.", qi
-                .manager_msg12 = "Template Customization styles listed below.", qi.manager_msg13 = "Global Customization styles listed below.", qi
-                .manager_msg14 = "All styles in this media query are listed below.", qi.manager_msg15 =
+                "Los cambios realizados en el editor CSS contienen un error. Deshaz con CTRL/CMD + Z o corrige la línea indicada.", qi
+                .delete_media_query = "¿Deseas restablecer la media query {$1}?", qi.delete_media_query_msg =
+                "Esta acción restablecerá la media query en los estilos actuales.", qi.active_breakpoint = "Punto de quiebre activo", qi
+                .review_breakpoint = "Revisar punto de quiebre", qi.show_in_editor = "Mostrar en Editor CSS", qi.parent_elements = "Elementos padre&hellip;", qi
+                .children_elements = "Elementos hijo&hellip;", qi.select_only_this = "Seleccionar solo este", qi.write_css = "Escribir CSS", qi.edit_selector =
+                "Editar selector <span style='opacity: 0.6;margin-left: 4px;'>(F)</span>", qi.review_styles = "Revisar estilos", qi.reset_styles =
+                "Restablecer estilos&hellip;", qi.single = "Página&hellip;", qi.the_element = "Elemento", qi.child_elements = "Elementos hijo", qi.template =
+                "Plantilla&hellip;", qi.global_t = "Sitio&hellip;", qi.leave = "Salir", qi.above_t = "más grandes", qi.below_t = "más pequeñas", qi
+                .toggle_media_query_condition = "Cambiar condición de media query a {$1}", qi.customize_type_not_available =
+                "Este modo no está disponible en la página actual.", qi.cursor_warning =
+                "Este cambio no se refleja en el modo cursor.", qi.reset_type_msg =
+                "¿Seguro que deseas restablecer todos los estilos en {$1}?", qi.reset_btn = "¡Sí, restablecer!", qi.manager_msg1 =
+                "No hay estilos que coincidan con el elemento seleccionado.", qi.manager_msg2 = "Selecciona un elemento para revisar sus estilos.", qi
+                .manager_msg3 = "Los estilos de página están vacíos.", qi.manager_msg4 = "Los estilos de plantilla están vacíos.", qi.manager_msg5 =
+                "Aún no hay estilos guardados.", qi.manager_msg6 = "No hay estilos en esta media query.", qi.manager_msg7 =
+                "No hay estilos que coincidan con tu búsqueda.", qi.manager_msg8 = "No se encontraron estilos. Vuelve a revisar después de hacer algunas ediciones.", qi
+                .manager_msg9 = "Todos los estilos de la página actual se listan abajo.", qi.manager_msg10 =
+                "Los estilos que coinciden con el elemento seleccionado se listan abajo.", qi.manager_msg11 = "Estilos de página listados abajo.", qi
+                .manager_msg12 = "Estilos de plantilla listados abajo.", qi.manager_msg13 = "Estilos del sitio listados abajo.", qi
+                .manager_msg14 = "Todos los estilos en esta media query se listan abajo.", qi.manager_msg15 =
                 "No se encontraron estilos. Vuelve a revisar después de hacer algunas ediciones.", qi.manager_msg16 =
-                "All styles that match your search term are listed below.", qi.selector_no_match =
-                "The selector doesn't match any element on this page", qi.all_msg = "All screen sizes", qi.not_wp_link =
-                "This link is not an wordpress page. You can't edit this page.", qi.external_link =
-                "This is an external link. You can't edit this page. <em style='opacity:0.8'>(Click the element while holding down CTRL key to run the Javascript action.)</em>",
+                "Todos los estilos que coinciden con tu búsqueda se listan abajo.", qi.selector_no_match =
+                "El selector no coincide con ningún elemento en esta página.", qi.all_msg = "Todos los tamaños de pantalla", qi.not_wp_link =
+                "Este enlace no se puede editar aquí.", qi.external_link =
+                "Este es un enlace externo. No se puede editar directamente.",
                 qi.link_not_valid =
-                "This link is not an wordpress page. You can't edit this page. <em style='opacity:0.8'>(Click the element while holding down CTRL key to run the Javascript action.)</em>",
-                qi.page_loading = "Loading Editor", qi.page_information_cant_be_retrieved = "Page information cannot be retrieved.", qi
-                .page_information_cant_be_retrieved_msg = "Please close the page and open the target page manually with Llimphi.", qi.contrast_ac =
-                "Background and text colors should meet WCAG contrast standards to make the text legible on all devices.", qi.line_spacing_ac =
-                "Line spacing should be minimum 1 and maximum 2. This ratio varies depending on the font size.", qi.font_size_ac =
-                "Font size should be a minimum of 12 pixels to easy readable.", window.plugin_classes_list =
+                "Este enlace no es editable desde el editor.",
+                qi.page_loading = "Cargando Editor", qi.page_information_cant_be_retrieved = "No se pudo obtener la información de la página.", qi
+                .page_information_cant_be_retrieved_msg = "Cierra el editor y abre manualmente la página de destino con Llimphi.", qi.contrast_ac =
+                "Los colores de fondo y texto deben cumplir los estándares de contraste WCAG para mantener legibilidad.", qi.line_spacing_ac =
+                "El interlineado debe estar entre 1 y 2 dependiendo del tamaño de fuente.", qi.font_size_ac =
+                "El tamaño de fuente debe ser de al menos 12px para facilitar la lectura.", window.plugin_classes_list =
                 "wyp-bg-layer-active|wyp-x-distance-border|wyp-y-distance-border|hv-in-bx|wyp-helper-tooltip|wyp-css-editor-disable|wyp-no-wf|wyp-ele-n-vis|wyp-iframe-ph|wyp-data-updated|wyp-inline-data|wyp-animating|wyp-scene-1|wyp-single-inspector-active|wyp-scene-2|wyp-scene-3|wyp-scene-4|wyp-scene-5|wyp-scene-6|wyp-ani-cre|wyp-animate-test-playing|yp-llimphi-demo-mode|llimphi-ready|yp_onscreen|yp_hover|yp_click|yp_focus|wyp-selected-others|wyp-multiple-selected|wyp-demo-link|wyp-live-editor-link|yp-llimphi|wyp-con-slcd|wyp-hid-bor-n|wyp-selector-editor-active|wyp-res-mod|wyp-met-dis|wyp-css-ed-act|wtfv|wyp-clean-look|wyp-h-trfm|wyp-selected|wyp-el-reing|context-menu-active|wyp-selectors-hide|wyp-control-key-down|wyp-selected-others-multiple-box|wyp-if-movleav|wyp-selected-boxed-top|wyp-selected-boxed-bottom|wyp-selected-boxed-left|wyp-selected-boxed-right|wyp-selected-boxed-margin-left|wyp-zero-m-w|wyp-animate-manager-active|wyp-wf-on|yp-selector-hover|wyp-size-handle|wyp-flexible-inspector-active|wyp-selected-boxed-margin-top|wyp-selected-boxed-margin-bottom|wyp-selected-boxed-margin-right|wyp-selected-boxed-padding-left|wyp-selected-boxed-padding-top|wyp-selected-boxed-padding-bottom|wyp-selected-boxed-padding-right|wyp-selected-tooltip|wyp-slct-tooltip|wyp-slct-menu|wyp-full-width-selected|wyp-zero-m-h|wyp-tooltip-small|wyp-selected-bottom|wyp-fixed-tooltip|wyp-tooltip-bttm-out|wyp-css-slctr-off";
         for (var $i = 0; 51 > $i; $i++) window.plugin_classes_list += "|wyp-pa-r" + $i;
         window.plugin_id_list =
@@ -6312,12 +6346,18 @@
                 window.simple_not_list =
                 "link|style|script|noscript|meta|title|br|param|option|head|circle|rect|polygon|defs|linearGradient|stop|ellipse|text|line|polyline|path|g|tspan",
                 o(".fixed_right_panel_checkbox input").prop("checked", window.ypOption.fixed_right_panel), o(".fixed_left_bar_checkbox input").prop(
-                        "checked", window.ypOption.fixed_left_bar), o(".hide_premium_options_checkbox input").prop("checked", window.ypOption
-                        .hide_premium_options), o(".show_css_selector_checkbox input").prop("checked", window.ypOption.show_css_selector), o(
+                        "checked", window.ypOption.fixed_left_bar), o(".show_css_selector_checkbox input").prop("checked", window.ypOption.show_css_selector), o(
                         ".smart_responsive_technology_checkbox input").prop("checked", window.ypOption.smart_responsive_technology), o(
                         ".smart_important_tag_checkbox input").prop("checked", window.ypOption.smart_important_tag), o(
                         ".append_auto_comments_checkbox input").prop("checked", window.ypOption.append_auto_comments), window.define = window.define ||
-                ace.define, !0 !== window.bMode && ace.config.set("basePath", aceEditorBase);
+                ace.define, (function() {
+                        var cfg = window.__llimphiBridge ? window.__llimphiBridge.getConfig() : null;
+                        if (cfg && cfg.editorUrl) {
+                                ace.config.set("basePath", cfg.editorUrl + "js/ace");
+                        } else if (!0 !== window.bMode && typeof aceEditorBase !== "undefined") {
+                                ace.config.set("basePath", aceEditorBase);
+                        }
+                })();
         var n = ace.edit("cssData");
         n.setTheme("ace/theme/twilight"), n.$blockScrolling = 1 / 0, n.setShowPrintMargin(!1), n.setOptions({
                 enableMultiselect: !0,
@@ -6380,21 +6420,14 @@
                                 .type_not_available)
                 }), o(".editor-tabs").tooltip({
                         title: function() {
-                                var e = o(this),
-                                        t;
-                                return e.hasClass("single-tab") ? (t = o("#c-t-list li[data-value='single'] h6 > span:not(.type-byte)")
-                                                .text().toLowerCase(), "The styles applied to <b>" + t + "</b>.") : e.hasClass(
-                                                "template-tab") ? (t = o(
-                                                        "#c-t-list li[data-value='template'] h6 > span:not(.type-byte)").text()
-                                                .toLowerCase(), "The styles applied to  <b>" + t + "</b>.") :
-                                        "The styles applied to the <b>entire website</b>."
+                                return "Estilos aplicados al <b>sitio web actual</b>."
                         },
                         placement: "bottom",
                         container: "#cssEditorBar",
                         html: !0
                 }), o("#include-webfont-label").tooltip({
                         container: ".ed-pnl",
-                        title: "Include the font file."
+                        title: "Incluir archivo de fuente (Google Fonts)."
                 }), o(".fixed_right_panel_checkbox input").change(function(t) {
                         o(this).is(":checked") ? (tn.addClass("wyp-fix-pan"), window.ypData["wyp-fix-pan"] = !0, window.ypOption
                                 .fixed_right_panel = !0, N(), o.throttle(Be(), 32), Ze(), Ct(), t.originalEvent && v(
@@ -6408,18 +6441,6 @@
                                 .fixed_left_bar = !1, window.leftBarSize = o(".editor-leftbar").get(0).getBoundingClientRect(), N(), o
                                 .throttle(Be(), 32), Ze(), t.originalEvent && v("fixed_left_bar", "false")), Y(I("cssEditorWidth", 400),
                                 I("cssEditorHeight", 320) - 36)
-                }), o(".hide_premium_options_checkbox input").change(function(t) {
-                        o(this).is(":checked") ? (o("li.animation-option").hasClass("active") && o("li.animation-option.active > h3").trigger(
-                                "click"), o(
-                                "#font-family-group,#color-group,#background-color-group,#background-image-group,#width-group,#height-group,li.animation-option,.animation-manager-btn"
-                                ).hide(), o("li.animation-option").addClass("disabled"), o(".wyp-badge.wyp-lite").css(
-                                "visibility", "hidden"), window.ypOption.hide_premium_options = !0, t.originalEvent && v(
-                                "hide_premium_options", "true")) : (o(
-                                        "#font-family-group,#color-group,#background-color-group,#background-image-group,#width-group,#height-group,.animation-manager-btn"
-                                        ).show(), 0 == o(".ed-pnl-list > li.active").length ? o("li.animation-option").removeClass(
-                                        "disabled").show() : o("li.animation-option").removeClass("disabled").hide(), o(
-                                        ".wyp-badge.wyp-lite").css("visibility", "visible"), window.ypOption.hide_premium_options = !1,
-                                t.originalEvent && v("hide_premium_options", "false"))
                 }), o(".smart_responsive_technology_checkbox input").change(function(t) {
                         o(this).is(":checked") ? (window.ypOption.smart_responsive_technology = !0, t.originalEvent && v(
                                 "smart_responsive_technology", "true")) : (window.ypOption.smart_responsive_technology = !1, t
@@ -6442,22 +6463,7 @@
                 }), tn.hasClass("yp-llimphi-demo-mode") && (window.ypData.demo_mode = !0), !0 == window.ypOption.fixed_right_panel && (o(
                         ".fixed_right_panel_checkbox input").prop("checked", !0), o(".fixed_right_panel_checkbox input").trigger("change")), !0 ==
                 window.ypOption.fixed_left_bar && (o(".fixed_left_bar_checkbox input").prop("checked", !0), o(".fixed_left_bar_checkbox input").trigger(
-                        "change")), !0 == window.ypOption.hide_premium_options && (o(".hide_premium_options_checkbox input").prop("checked", !0), o(
-                        ".hide_premium_options_checkbox input").trigger("change")), null != o.urlParam("wyp_load_popup") && (function() {
-                        var e = o("#wyp-customizing-type-frame"),
-                                t = o.urlParam("wyp_mode"),
-                                a = e.attr("data-page-id"),
-                                i = e.attr("data-page-type"),
-                                n = e.attr("data-page-href"),
-                                s = e.attr("data-page-visitor");
-                        s = "true" == s || !0 == s ? "&wyp_out=true" : "";
-                        var r = e.attr("data-src") + "&wyp_page_href=" + n + "&wyp_page_id=" + a + "&wyp_page_type=" + i + "&wyp_mode=" + t + s;
-                        if (r == e.attr("src")) return !1;
-                        var l = o("<div />").append(o("#wyp-customizing-type-frame").clone().attr("src", r)).html();
-                        e.remove(), o("#iframe").after(l)
-                }(), setTimeout(function() {
-                        o("#wyp-current-page").trigger("click")
-                }, 10)), Gi.on("webkitAnimationEnd animationend", w("*", ":not(", ")", window.simple_not_list), function() {
+                        "change")), Gi.on("webkitAnimationEnd animationend", w("*", ":not(", ")", window.simple_not_list), function() {
                         if (S() || T()) return !1;
                         var e = o(this);
                         return e.hasClass("wyp-animating") && e.removeClass("wyp-animating"), e.hasClass("wyp-selected") && C() && (Ji
@@ -6551,20 +6557,6 @@
                                                 "wyp-anim-has-zero-delay")
                                 }), F(), window.ypData["wyp-anim-removing"] = void 0, H()
                         })
-                }), !1 === window.ypData.demo_mode && !0 !== window.bMode && o(window).add(o(nn)).focus(function() {
-                        tn.hasClass("wtfv") && tn.hasClass("wyp-mouseleave") && window.ypData["wyp-if-movleav"] && !1 == window
-                                .licenseCheckDelay && (o.post(ajaxurl, {
-                                        action: "wyp_check_license",
-                                        _wpnonce: window.wyp_editor_nonce
-                                }).done(function(e) {
-                                        "1" == e && (tn.removeClass("wtfv"), o(".wyp-popup-background,.wyp-info-modal").hide(),
-                                                k({
-                                                        title: qi.welcome_pro,
-                                                        text: qi.license_activated
-                                                }))
-                                }), window.licenseCheckDelay = !0, setTimeout(function() {
-                                        window.licenseCheckDelay = !1
-                                }, 1e4))
                 }), o(".info-btn").on("click", function() {
                         if (!o(this).hasClass("active")) {
                                 var e = "element";
@@ -6667,10 +6659,6 @@
                                         o(".wyp-anim-list-menu").hide()
                                 }
                         })
-                }), o(".wyp-info-modal-close").click(function() {
-                        o(".wyp-info-modal,.wyp-popup-background").fadeOut("fast")
-                }), o(".wyp-popup-background").click(function() {
-                        o(this).fadeOut(), o(".wyp-info-modal").fadeOut("fast")
                 }), o(".cursor-main-btn").mousedown(function() {
                         !1 == o(this).hasClass("active") ? (!window.ypData["wyp-met-dis"] && o(".wyp-ruler-btn").trigger("click"), o(this)
                                 .addClass("active")) : o(".inspector-sublist").toggle(), o(this).tooltip("hide")
@@ -6763,8 +6751,6 @@
                         }, window.Yellow2Delay)), 27 == n && !1 === s && !1 === d) {
                         if (O() || D()) return !1;
                         if ("none" == o(".yellow-alert").css("display") || 0 === o(".yellow-alert").length) {
-                                if (!0 !== window.bMode && "none" != o(".wyp-popup-background").css("display")) return o(
-                                        ".wyp-info-modal-close").trigger("click"), !1;
                                 if (Qi.hasClass("wyp-selector-editor-active")) return o("#wyp-selector-editor").val(""), ge(
                                         "#wyp-selector-editor"), !1
                         }
@@ -6839,8 +6825,6 @@
                         if (0 < o("#wyp-customizing-type-frame").length && !1 == p && "block" == o("#wyp-customizing-type-frame").css(
                                         "display")) return o("#wyp-current-page").removeClass("active"), o(
                                 "#wyp-customizing-type-frame").css("display", "none"), !1;
-                        if ("block" == o("#image_uploader").css("display") && !1 == p) return o("#image_uploader").toggle(), o(
-                                "#image_uploader_background").toggle(), o(".wyp-upload-btn").toggleClass("active"), !1;
                         if (!1 === tn.hasClass("autocomplete-active") && "none" == o(".yellow-alert").css("display") || 0 === o(
                                         ".yellow-alert").length && !1 == p) {
                                 if (window.isIrisOpen) return o(".iris-picker").hide(), !1;
@@ -6885,20 +6869,18 @@
                                 "click"), !1) : 77 == n && !1 === s && !1 === p && !1 === d ? (t.preventDefault(), o(".wyp-ruler-btn")
                                 .trigger("click"), !1) : 87 == n && !1 === s && !1 === p && !1 === d ? (t.preventDefault(), o(
                                 ".wyp-wireframe-btn").trigger("click"), !1) : 68 == n && !1 === s && !1 === p && !1 === d ? (t
-                                .preventDefault(), o(".info-btn:not(.active)").trigger("click"), !1) : 65 == n && !1 === s && !1 ===
-                        p && !1 === d ? (t.preventDefault(), !window.bMode) && (o(".animation-manager-btn:not(.active)").trigger(
-                                "click"), !1) : 67 == n && !1 === s && !1 === p && !1 === d && (t.preventDefault(), !window.ypData[
+                                .preventDefault(), o(".info-btn:not(.active)").trigger("click"), !1) : 67 == n && !1 === s && !1 === p && !1 === d && (t.preventDefault(), !window.ypData[
                                 "vsl-css-vi-active"]) ? (o(".wyp-button-manage").trigger("click"), !1) : 72 == n && !1 === s && !1 ===
                         p && !1 === d ? (t.preventDefault(), pe(), !1) : 0 < o(".css-editor-btn").length && !1 === s && !1 === p && !
                         1 === tn.hasClass("process-by-code-editor") && !1 === d && (162 == n || 69 == n) ? (t.preventDefault(), S()) ? (
                                 k({
                                         title: qi.sorry,
                                         text: qi.cantEditor
-                                }), !1) : !window.bMode && (o(".css-editor-btn").trigger("click"), !1) : 192 == n && !1 === s && !1 ===
+                                }), !1) : (o(".css-editor-btn").trigger("click"), !1) : 192 == n && !1 === s && !1 ===
                         p && !1 === tn.hasClass("process-by-code-editor") && !1 === d ? (t.preventDefault(), S()) ? (k({
                                 title: qi.sorry,
                                 text: qi.cantEditor
-                        }), !1) : !window.bMode && (o(".css-editor-btn").trigger("click"), !1) : 70 == n && !1 === s && !1 === p && !
+                        }), !1) : (o(".css-editor-btn").trigger("click"), !1) : 70 == n && !1 === s && !1 === p && !
                         1 === d ? (t.preventDefault(), fe(), !1) : 78 == n && !1 === s && !1 === p && !1 === d ? (t.preventDefault(), o(
                                 ".wyp-navigation-btn:not(.active)").trigger("click"), !1) : void 0
         }), n.commands.addCommand({
@@ -6924,16 +6906,6 @@
                                 .trigger("click"))
                 },
                 readOnly: !1
-        }), n.on("copy", function(e) {
-                if (!window.ypData.demo_mode && tn.hasClass("wtfv")) {
-                        var t = e.text.match(
-                                /(\s|\{)(font-family|color|background-image|background-color|width|height|animation-name)\:/g);
-                        if (null !== t) return o(".wyp-info-modal .wyp-info-modal-top-inner h2").text("Copy Failed. Upgrade to Pro!"),
-                                o(".wyp-info-modal .wyp-info-modal-top-inner p").text(
-                                        "You are using some premium features. Upgrade to Pro or disable premium features to copy code."
-                                        ), o(".wyp-info-modal,.wyp-popup-background").fadeIn("fast"), navigator.clipboard
-                                .writeText(""), !1
-                }
         }), Gi.find("form").submit(function(t) {
                 if (t.preventDefault(), "cursor" !== window.ypData.inspector) return !1
         }), o(".wyp-ruler-btn").click(function() {
@@ -6996,12 +6968,30 @@
                         })
                 }, 100)
         }), window.cacheFirstLoad = [E()];
-        for (var fn = ["single", "template", "global"], gn = 0; gn < fn.length; gn++) fn[gn] != window.cacheFirstLoad && (y(fn[gn]), setTimeout(
-                function() {
-                        n.setValue(Et(!0, fn[gn], !0)), n.getSession().setUndoManager(new ace.UndoManager)
-                }, 300));
-        y(), setTimeout(function() {
-                n.setValue(Et(!0, null, !0)), n.getSession().setUndoManager(new ace.UndoManager)
+        if (!window.bMode) {
+                for (var fn = ["single", "template", "global"], gn = 0; gn < fn.length; gn++) fn[gn] != window.cacheFirstLoad && (y(fn[gn]), setTimeout(
+                        function() {
+                                n.setValue(Et(!0, fn[gn], !0)), n.getSession().setUndoManager(new ace.UndoManager)
+                        }, 300));
+        }
+        (function restorePersistedSiteStyles() {
+                if (!window.__llimphiBridge) return;
+                var cfg = window.__llimphiBridge.getConfig();
+                var saved = cfg && cfg.siteStyles;
+                if (!saved) return;
+                if (saved.comments && typeof saved.comments === "object") {
+                        window.selectorComments = saved.comments;
+                }
+                if (typeof saved.annotated === "string" && saved.annotated.trim()) {
+                        r(saved.annotated, "global", "a");
+                        o(".wyp-save-btn").text(qi.save).removeClass("wyp-disabled").addClass("waiting-for-save");
+                } else if (typeof saved.css === "string" && saved.css.trim()) {
+                        V(saved.css);
+                        Zi();
+                }
+        })();
+        y("global"), setTimeout(function() {
+                n.setValue(Et(!0, "global", !0)), n.getSession().setUndoManager(new ace.UndoManager), $(), A() && he(!0), yt("all")
         }, 300), window.old_premium_rules = (Gi.find(".wyp-inline-data").text().match(
                 /(\s|\{)(font-family|color|background-image|background-color|width|height|animation-name)\:/g) || []).length, o(
                 "[data-toggle=\"tooltipTopBottom\"]").tooltip({
@@ -7016,8 +7006,8 @@
         }), o(".responsive-add-breakpoint").tooltip({
                 template: "<div class=\"tooltip tooltip-breakpoint-add\"><div class=\"tooltip-arrow\"></div><div class=\"tooltip-inner\"></div></div>",
                 title: function() {
-                        return "Add A Breakpoint<span class='breakpoint-tooltip-t'>" + o("#iframe").width() + "px and " + o(
-                                ".media-control").text() + " screens</span>"
+                        return "Agregar punto de quiebre<span class='breakpoint-tooltip-t'>" + o("#iframe").width() + "px y pantallas " + o(
+                                ".media-control").text() + "</span>"
                 },
                 container: "body",
                 delay: {
@@ -7028,7 +7018,7 @@
                 html: !0
         }), o(".mo-i").tooltip({
                 template: "<div class=\"tooltip small-tooltip tooltip-responsive-icon\"><div class=\"tooltip-arrow\"></div><div class=\"tooltip-inner\"></div></div>",
-                title: "Has edits on another screen size(s).",
+                title: "Tiene ediciones en otro(s) tamaño(s) de pantalla.",
                 container: ".ed-pnl",
                 delay: {
                         show: 50,
@@ -7176,7 +7166,7 @@
                         o(".scenes .scene-1").trigger("click");
                         var e = o(".yellow-alert input").val(),
                                 t = te(e);
-                        (!1 == window.ypData.demo_mode || !0 !== window.bMode) && o.post(ajaxurl, {
+                        (!1 == window.ypData.demo_mode && !0 !== window.bMode) && o.post(ajaxurl, {
                                 action: "wyp_add_animation",
                                 wyp_anim_data: t,
                                 wyp_anim_name: e,
@@ -7200,7 +7190,7 @@
                 }), !1)
         }), o("#search-css-selector").tooltip({
                 container: "body",
-                title: "Find elements by CSS selector"
+                title: "Buscar elementos por selector CSS"
         }), o("#search-css-selector").on("click", function() {
                 fe(), o("#wyp-selector-editor").val("")
         }), o(document).on("click", ".scenes .scene .scene-delete", function() {
@@ -7324,20 +7314,30 @@
                 oe()
         }, 64)), o(".wyp-gradient-btn").on("click", function() {
                 var e = o(this);
-                if (e.hasAttr("data-json") && o.getJSON(e.attr("data-json"), function(t) {
-                                var a = "";
-                                o.each(t, function(e, t) {
-                                        a += 8 > e ?
-                                                "<div class=\"wyp-gradient-demo free-gradient\" data-gradient=\"" +
-                                                t.gradient + "\"><span style=\"background-image:" + t.gradient +
-                                                "\"></span> <div>" + t.name + "</div></div>" :
-                                                "<div class=\"wyp-gradient-demo\" data-gradient=\"" + t
-                                                .gradient + "\"><span style=\"background-image:" + t.gradient +
-                                                "\"></span> <div>" + t.name + "</div></div>"
-                                }), o(".wyp-gradient-list").append(a), e.removeAttr("data-json")
-                        }).fail(function() {
-                                Li("Error de Carga", "No se pudo cargar la librería JSON. (gradients.json)", "jsonError")
-                        }), e.toggleClass("active"), o(".wyp-gradient-section").toggle(), e.hasClass("active")) {
+                function renderGradients(t) {
+                        var listEl = o(".wyp-gradient-list");
+                        o.each(t || [], function(idx, item) {
+                                var demo = o("<div></div>")
+                                        .addClass(8 > idx ? "wyp-gradient-demo free-gradient" : "wyp-gradient-demo")
+                                        .attr("data-gradient", item.gradient || "");
+                                var swatch = o("<span></span>").css("background-image", item.gradient || "");
+                                var nameEl = o("<div></div>").text(item.name || "");
+                                demo.append(swatch).append(" ").append(nameEl);
+                                listEl.append(demo);
+                        });
+                        e.removeAttr("data-json");
+                }
+                if (e.hasAttr("data-json")) {
+                        var preloadedGradients = window.__llimphiBridge && window.__llimphiBridge.getConfig().gradients;
+                        if (Array.isArray(preloadedGradients)) {
+                                renderGradients(preloadedGradients);
+                        } else {
+                                o.getJSON(e.attr("data-json"), renderGradients).fail(function() {
+                                        Li("Error de Carga", "No se pudo cargar la librería JSON. (gradients.json)", "jsonError")
+                                });
+                        }
+                }
+                if (e.toggleClass("active"), o(".wyp-gradient-section").toggle(), e.hasClass("active")) {
                         o(".wyp-unsplash-btn.active,.wyp-bg-img-btn.active").trigger("click"), o(".wyp-background-image-show").hide();
                         var t = o("#wyp-background-image").val(); - 1 == t.indexOf("linear-gradient(") ? Ot(
                                 "linear-gradient(141deg, #0fb8ad 0%, #2cb5e8 100%)") : Ot(t), setTimeout(function() {
@@ -7365,61 +7365,11 @@
                 Ot(o(this).attr("data-gradient")), Dt("insert"), o(
                                 ".wyp-unsplash-list > span.active,.wyp-gradient-demo.active,.wyp-bg-ast.active").removeClass("active"),
                         o(this).addClass("active"), o(".wyp-background-image-show").hide()
-        }), o(".wyp-upload-btn").click(function() {
-                o("#image_uploader iframe")[0].contentWindow.location.replace(o("#image_uploader iframe").attr("data-url")), o(
-                        "#image_uploader iframe").attr("src", function(e, t) {
-                        return t
-                }), window.send_to_editor = function(e) {
-                        var t = e.match(/src="(.*?)"/g);
-                        if (null != t) {
-                                var a = "";
-                                if (t = t.toString().replace("src=\"", "").replace("\"", ""), "" != t) {
-                                        var i = t.split("-").length - 1;
-                                        null === t.split("-")[i].match(/(.*?)x(.*?)\./g) ? a = t : (a = t.replace("-" + t.split(
-                                                "-")[i], ""), -1 != t.split("-")[i].indexOf(".") && (a = a +
-                                                "." + t.split("-")[i].split(".")[1]))
-                                }
-                                0 < o(".background-option.active").length ? o("#wyp-background-image").val(a).trigger("keyup") :
-                                        o("#wyp-list-style-image").val(a).trigger("keyup")
-                        } else k({
-                                title: "Please upload only image type files.",
-                                text: "You can only upload images."
-                        });
-                        window.send_to_editor = window.restore_send_to_editor, o("#image_uploader").toggle(), o(
-                                "#image_uploader_background").toggle(), o(".wyp-upload-btn").toggleClass("active")
-                }, o("#image_uploader").toggle(), o("#image_uploader_background").toggle(), o(".wyp-upload-btn").toggleClass(
-                        "active")
-        }), o("#image_uploader_background").click(function() {
-                o("#image_uploader").toggle(), o("#image_uploader_background").toggle(), o(".wyp-upload-btn").toggleClass("active"), o(
-                        "#image_uploader iframe").attr("src", function(e, t) {
-                        return t
-                })
-        }), window.restore_send_to_editor = window.send_to_editor, window.send_to_editor = function(e) {
-                var t = o("img", e).attr("src");
-                0 < o(".background-option.active").length ? o("#wyp-background-image").val(t) : o("#wyp-list-style-image").val(t), window
-                        .send_to_editor = window.restore_send_to_editor, o("#image_uploader").toggle(), o("#image_uploader_background")
-                .toggle(), o(".wyp-upload-btn").toggleClass("active"), o("#image_uploader iframe").attr("src", function(e, t) {
-                                return t
-                        })
-        }, !1 == window.ypData.demo_mode && (window.onbeforeunload = function() {
+        }), !1 == window.ypData.demo_mode && !0 !== window.bMode && (window.onbeforeunload = function() {
                 if (!0 !== window.wyp_redirect_on && o(".wyp-save-btn").hasClass("waiting-for-save")) return confirm(qi.sure)
         }), o(".wyp-save-btn").on("click", function() {
                 if (o(this).hasClass("wyp-disabled")) return !1;
                 if (window.bMode) {
-                        if (/wp-content/.test(Gi.find("head").html()) && !1 === e()?.is_subscription_active) return o(
-                                ".wyp-info-modal .wyp-info-modal-top-inner h2").text(
-                                "Consider Upgrading to the Professional Plan"), o(
-                                ".wyp-info-modal .wyp-info-modal-top-inner p").text(
-                                "A pro plan is required to editing WordPress-based sites. Save your time with a pro plan."
-                                ), o(".wyp-info-modal .wyp-buy-link").attr("href",
-                                "https://visualcsseditor.com/?utm_source=chrome-editor&utm_medium=wordpress-based-upgrade&utm_campaign=chrome-upgrade"
-                                ), o(".wyp-info-modal .wyp-buy-link").text("See Pricing"), o(
-                                ".wyp-info-modal .wyp-info-modal-close").text("Maybe Later"), o(
-                                ".wyp-info-modal .wyp-info-unlock-p").attr("style", "visibility:hidden;"), o(
-                                ".wyp-info-modal .wyp-info-last-note").text(
-                                "Get unlimited usage and premium customer support today."), o(
-                                ".wyp-info-modal .activate-pro").attr("href", "https://visualcsseditor.com/sign-in"), o(
-                                ".wyp-info-modal,.wyp-popup-background").fadeIn("fast"), !1;
                         window.ypData["wyp-need-to-process"] && Zi(), o(".wyp-save-btn").removeClass("waiting-for-save");
                         var t = Et(),
                                 a = t.match(/font-family(\s)?:([^;]+);/gi),
@@ -7430,56 +7380,24 @@
                                 for (var l = 0; l < a.length; l++) - 1 !== a[l].indexOf(",") && !1 !== /(\"|\')/g.test(a[l]) && (r = a[
                                                 l].replace(/(^font-family(\s)?:|;$|!important|"|')/g, "").split(",")[0].trim(),
                                         -1 === s.indexOf(r)) && (mt(r) || (s.push(r), n +=
-                                        "@import url(\"//fonts.googleapis.com/css2?family=" + r.replace(/\s+/g, "+") +
+                                        "@import url(\"https://fonts.googleapis.com/css2?family=" + r.replace(/\s+/g, "+") +
                                         ":ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500;1,600;1,700&display=swap\");",
                                         n += "\n"));
-                                0 < n.length && (n = "/* Import Google Fonts */\n" + n + "\n")
+                                0 < n.length && (n = "/* Importar Google Fonts */\n" + n + "\n")
                         }
-                        k({
-                                customClass: "yellow-alert-bmode",
-                                text: "<div class='export-title'>Export CSS Code <div class='cly' onclick='document.querySelector(\".button-container .cancel\").click();'></div></div><div id='b-mode-css'>" +
-                                        (n + t.replace(/\t/g, " ")) + "</div>",
-                                showCancelButton: !0
-                        }), o(".yellow-alert-bmode.yellow-overlay").on("mousedown", function(t) {
-                                o(t.target).hasClass("yellow-alert-bmode") && o(".yellow-alert-bmode").remove()
-                        });
-                        var d = ace.edit("b-mode-css");
-                        return d.setTheme("ace/theme/twilight"), d.getSession().setMode("ace/mode/css"), d.getSession().setUseWorker(!
-                                1), d.setOptions({
-                                        fontSize: "14px",
-                                        enableBasicAutocompletion: !1,
-                                        enableSnippets: !1,
-                                        enableLiveAutocompletion: !1
-                                }), d.focus(), !1
+                        var fullCss = n + t.replace(/\t/g, "  ");
+                        if (window.__llimphiExportModal) {
+                                window.__llimphiExportModal.open(fullCss, {
+                                        hostname: window.__llimphiBridge ? window.__llimphiBridge.getConfig().hostname : window.location.hostname,
+                                        onClear: function(closeFn) {
+                                                closeFn && closeFn();
+                                                o("#llimphi-reset-site-styles").trigger("click");
+                                        }
+                                });
+                        }
+                        return !1
                 }
-                var p = window.location.href.split("&wyp_page_id=");
-                p = p[1].split("&"), p = p[0];
-                var c = window.location.href.split("&wyp_page_type=");
-                if (c = c[1].split("&"), c = c[0], !window.ypData.demo_mode) {
-                        var u = Gi.find(".wyp-inline-data").text(),
-                                m = Gi.find("#wyp-live-css-data");
-                        0 < m.length && (u += m.text());
-                        var f = !0;
-                        if (tn.hasClass("wtfv")) {
-                                var g = (u.match(
-                                                /(\s|\{)(font-family|color|background-image|background-color|width|height|animation-name)\:/g) ||
-                                        []).length - window.old_premium_rules;
-                                0 >= g ? o(".wyp-save-btn").text(qi.saving).addClass("wyp-disabled") : (f = !1, o(".wt-save-btn").text(
-                                        qi.save).removeClass("waiting-for-save").removeClass("wt-disabled"), o(
-                                        ".wyp-info-modal .wyp-info-modal-top-inner h2").text(
-                                        "Changes Are Not Saved. Upgrade To Pro!"), o(
-                                        ".wyp-info-modal .wyp-info-modal-top-inner p").text(
-                                        "You are using some premium features. Upgrade to Pro or disable premium features to save changes."
-                                        ), o(".wyp-info-modal,.wyp-popup-background").fadeIn("fast"))
-                        } else o(".wyp-save-btn").text(qi.saving).addClass("wyp-disabled");
-                        if (!window.ypData["wyp-need-to-process"]) f && re(p, c);
-                        else if (f) return Zi(), setTimeout(function() {
-                                re(p, c)
-                        }, 100), !1
-                } else k({
-                        title: qi.save_alert,
-                        text: qi.live_preview_text
-                }), o(".wyp-save-btn").text(qi.saved).addClass("wyp-disabled").removeClass("waiting-for-save")
+                return !1
         }), o("#wyp-crnt-el").on("click", function() {
                 if (C()) {
                         tn.addClass("wyp-crnt-el-menu");
@@ -8420,12 +8338,12 @@
                         container: ".ed-pnl",
                         html: !0
                 }), o(".manage-this-type").tooltip({
-                        title: "Manage Styles",
+                        title: "Administrar estilos",
                         placement: "left",
                         container: ".ed-pnl",
                         html: !0
                 }), o(".reset-this-type").tooltip({
-                        title: "Reset Styles",
+                        title: "Restablecer estilos",
                         placement: "left",
                         container: ".ed-pnl",
                         html: !0
@@ -10002,25 +9920,73 @@
                         }, 100), o(".wyp-background-image-show").hide()
                 }), o(".wyp-unsplash-list").on("scroll", o.throttle(function() {
                         ji()
-                }, 64)), Array.prototype.diff = function(e) {
-                        return this.filter(function(t) {
-                                return 0 > e.indexOf(t)
-                        })
-                },
-                function() {
-                        var e = Ki.html(),
-                                t = Math.floor(963100 * Math.random()) + 136900,
-                                a;
-                        a = !0 === window.bMode ? decodeURIComponent(window.location.href) : location.protocol + "//" + decodeURIComponent(o.urlParam(
-                                        "href")), a = new URL(a), !0 !== window.bMode && (a.searchParams.set("wyp_rand", t), a.searchParams.set(
-                                        "yellow_pencil_frame", "true"), o.urlParam("wyp_out") && a.searchParams.set("wyp_out", "true")), o.post(a)
-                                .always(function(t, a, n) {
-                                        var s = n.status;
-                                        if (window.isDynamicSelectorsReady = !0, 200 != s) return !1;
-                                        for (var o = Xi(e).diff(Xi(t)), r = Vi(e).diff(Vi(t)), l = 0; l < o.length; l++) - 1 != window
-                                                .plugin_classes_list.indexOf(o[l]) && delete o[l];
-                                        for (l = 0; l < r.length; l++) - 1 != window.plugin_classes_list.indexOf(r[l]) && delete r[l];
-                                        window.idList = o.filter(Boolean), window.ClassList = r.filter(Boolean)
-                                })
-                }(), N(), !0 !== window.bMode && yp_js_hook()
+                }, 64)), window.isDynamicSelectorsReady = !0, (function setupExtensionEnhancements() {
+                        var persistTimer = null;
+                        window.__llimphiSchedulePersist = function() {
+                                if (!window.__llimphiBridge) return;
+                                clearTimeout(persistTimer);
+                                persistTimer = setTimeout(function() {
+                                        var styleEl = an.querySelector('[data-source-mode="global"]');
+                                        var annotated = styleEl ? styleEl.textContent : "";
+                                        var liveEl = Gi.find("#wyp-live-css-data");
+                                        var css = liveEl.length ? liveEl.text() : Et(!0, "global", !1);
+                                        window.__llimphiBridge.saveSiteStyles({
+                                                annotated: annotated,
+                                                css: css,
+                                                comments: window.selectorComments || {}
+                                        });
+                                }, 350);
+                        };
+
+                        o("#llimphi-reset-site-styles").on("click", function() {
+                                k({
+                                        title: "¿Limpiar los estilos guardados de este sitio?",
+                                        text: "Se eliminarán todas las reglas personalizadas para " + window.location.hostname + ".",
+                                        showCancelButton: !0,
+                                        confirmButtonText: "Limpiar",
+                                        confirmButtonColor: "#F94141"
+                                }, function() {
+                                        window.ypData["wyp-need-to-process"] = !1;
+                                        Gi.find("#wyp-live-css-data").remove();
+                                        r("", "global", "a");
+                                        window.selectorComments = {};
+                                        n.setValue("");
+                                        if (window.__llimphiBridge) {
+                                                window.__llimphiBridge.clearSiteStyles();
+                                        }
+                                        o(".wyp-save-btn").addClass("wyp-disabled").removeClass("waiting-for-save");
+                                        we();
+                                        A() && he(!0);
+                                        window.ypData["vsl-css-vi-active"] && (Yt(), Zt());
+                                        yt("all");
+                                        $();
+                                        Li("Estilos eliminados", "Se limpiaron los estilos guardados de este sitio.", "resetSiteStyles");
+                                });
+                                return !1;
+                        });
+
+                        o("#llimphi-unsplash-key-save").on("click", function() {
+                                var btn = o(this);
+                                var key = o("#llimphi-unsplash-key-input").val().trim();
+                                if (!window.__llimphiBridge) return !1;
+                                window.__llimphiBridge.setUnsplashKey(key).then(function() {
+                                        btn.text("Guardada");
+                                        o(".wyp-unsplash-list").empty();
+                                        hn = !1;
+                                        Wi(1);
+                                        hn = !0;
+                                        setTimeout(function() {
+                                                btn.text("Guardar");
+                                        }, 1800);
+                                });
+                                return !1;
+                        });
+
+                        o(document).on("keydown", "[role='button'][tabindex='0']", function(ev) {
+                                if (ev.key === "Enter" || ev.key === " ") {
+                                        ev.preventDefault();
+                                        o(this).trigger("click");
+                                }
+                        });
+                })(), N(), !0 !== window.bMode && yp_js_hook()
 })(jQuery);

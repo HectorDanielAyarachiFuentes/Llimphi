@@ -1,0 +1,628 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.resolve(__dirname, "..");
+
+function readRepoFile(relPath) {
+  return fs.readFileSync(path.join(ROOT_DIR, relPath), "utf8");
+}
+
+function createFakeDom() {
+  const createdElements = [];
+
+  class FakeElement {
+    constructor(tagName) {
+      this.tagName = String(tagName || "div").toUpperCase();
+      this.id = "";
+      this.className = "";
+      this.type = "";
+      this.attrs = new Map();
+      this.children = [];
+      this.parentNode = null;
+      this.listeners = new Map();
+      this.style = {};
+      this._textContent = "";
+      this.href = "";
+      this.download = "";
+      this.classList = {
+        _set: new Set(),
+        add: (...names) => names.forEach((n) => this.classList._set.add(n)),
+        remove: (...names) => names.forEach((n) => this.classList._set.delete(n)),
+        contains: (n) => this.classList._set.has(n),
+      };
+      createdElements.push(this);
+    }
+
+    get textContent() {
+      return this._textContent;
+    }
+
+    set textContent(val) {
+      this._textContent = String(val);
+    }
+
+    setAttribute(name, value) {
+      this.attrs.set(name, String(value));
+    }
+
+    getAttribute(name) {
+      return this.attrs.get(name) ?? null;
+    }
+
+    appendChild(child) {
+      child.parentNode = this;
+      this.children.push(child);
+      return child;
+    }
+
+    removeChild(child) {
+      const idx = this.children.indexOf(child);
+      if (idx >= 0) {
+        this.children.splice(idx, 1);
+        child.parentNode = null;
+      }
+      return child;
+    }
+
+    remove() {
+      if (this.parentNode) {
+        this.parentNode.removeChild(this);
+      }
+    }
+
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+
+    removeEventListener(type, fn) {
+      const list = this.listeners.get(type);
+      if (!list) return;
+      const idx = list.indexOf(fn);
+      if (idx >= 0) list.splice(idx, 1);
+    }
+
+    dispatchEvent(evt) {
+      const list = this.listeners.get(evt.type) || [];
+      for (const fn of [...list]) fn(evt);
+    }
+
+    click() {
+      this.dispatchEvent({
+        type: "click",
+        target: this,
+        preventDefault() {},
+      });
+    }
+
+    select() {}
+  }
+
+  const body = new FakeElement("body");
+  const docListeners = new Map();
+  const byId = new Map();
+
+  function walk(node, visitor) {
+    visitor(node);
+    for (const c of node.children || []) walk(c, visitor);
+  }
+
+  const document = {
+    body,
+    createElement(tag) {
+      return new FakeElement(tag);
+    },
+    getElementById(id) {
+      if (byId.has(id)) return byId.get(id);
+      let found = null;
+      walk(body, (n) => {
+        if (!found && n.id === id) found = n;
+      });
+      return found;
+    },
+    registerElement(el) {
+      if (el.id) byId.set(el.id, el);
+    },
+    querySelectorAll(selector) {
+      const cls = selector.startsWith(".") ? selector.slice(1) : null;
+      const matches = [];
+      walk(body, (n) => {
+        if (cls && n.className.split(/\s+/).includes(cls)) {
+          matches.push(n);
+        }
+      });
+      return matches;
+    },
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    },
+    removeEventListener(type, fn) {
+      const list = docListeners.get(type);
+      if (!list) return;
+      const idx = list.indexOf(fn);
+      if (idx >= 0) list.splice(idx, 1);
+    },
+    dispatchEvent(evt) {
+      const list = docListeners.get(evt.type) || [];
+      for (const fn of [...list]) fn(evt);
+    },
+  };
+
+  return { FakeElement, document, byId, createdElements };
+}
+
+test("manifest.json cumple permisos mínimos MV3 y compatibilidad Firefox", () => {
+  const manifest = JSON.parse(readRepoFile("manifest.json"));
+
+  assert.equal(manifest.manifest_version, 3);
+  assert.ok(manifest.permissions.includes("activeTab"));
+  assert.ok(manifest.permissions.includes("scripting"));
+  assert.ok(manifest.permissions.includes("storage"));
+  assert.ok(!manifest.permissions.includes("cookies"));
+  assert.ok(!manifest.permissions.includes("<all_urls>"));
+
+  assert.deepEqual(manifest.host_permissions, ["https://api.unsplash.com/*"]);
+  assert.equal(manifest.author, "Hector Daniel Ayarachi Fuentes");
+  assert.deepEqual(manifest.background, { scripts: ["background.js"] });
+  assert.ok(manifest.browser_specific_settings?.gecko?.id);
+});
+
+test("todos los recursos referenciados y JSONs existen y son válidos", () => {
+  const manifest = JSON.parse(readRepoFile("manifest.json"));
+  const backgroundSrc = readRepoFile("background.js");
+  const starterSrc = readRepoFile("starter.js");
+
+  for (const jsonPath of [
+    "manifest.json",
+    "editor/json/google-fonts.json",
+    "editor/json/gradients.json",
+    "editor/json/transition-properties.json",
+  ]) {
+    assert.doesNotThrow(() => JSON.parse(readRepoFile(jsonPath)), `${jsonPath} inválido`);
+  }
+
+  for (const cssRel of [
+    "editor/css/llimphi.css",
+    "editor/css/llimphi-enhancements.css",
+    "editor/css/frame.css",
+  ]) {
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, cssRel)), `Falta ${cssRel}`);
+    assert.ok(
+      backgroundSrc.includes(cssRel) || starterSrc.includes(cssRel),
+      `${cssRel} no está referenciado`
+    );
+  }
+
+  const scriptArrayMatch = backgroundSrc.match(
+    /const EDITOR_SCRIPTS = \[([\s\S]*?)\];/
+  );
+  assert.ok(scriptArrayMatch, "No se encontró EDITOR_SCRIPTS en background.js");
+
+  const scripts = [...scriptArrayMatch[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(scripts.length >= 10);
+  for (const scriptRel of scripts) {
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, scriptRel)), `Falta ${scriptRel}`);
+  }
+
+  for (const assetRel of ["editor.html", "editor/json/google-fonts.json", "editor/json/gradients.json", "editor/css/frame.css"]) {
+    assert.ok(starterSrc.includes(assetRel), `starter.js debe cargar ${assetRel}`);
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, assetRel)), `Falta ${assetRel}`);
+  }
+
+  assert.ok(
+    manifest.web_accessible_resources?.[0]?.resources?.includes("editor/*"),
+    "web_accessible_resources debe incluir editor/*"
+  );
+});
+
+test("todos los archivos JS modificados compilan sin errores de sintaxis", () => {
+  const jsFiles = [
+    "background.js",
+    "starter.js",
+    "editor/js/modules/bridge.js",
+    "editor/js/modules/export-modal.js",
+    "editor/js/llimphi.js",
+  ];
+
+  for (const relPath of jsFiles) {
+    const code = readRepoFile(relPath);
+    assert.doesNotThrow(
+      () => new vm.Script(code, { filename: relPath }),
+      `Error de sintaxis en ${relPath}`
+    );
+  }
+});
+
+test("background.js construye URLs de Unsplash, inyecta en orden y protege pestañas restringidas", async () => {
+  const backgroundCode = readRepoFile("background.js");
+  const calls = {
+    insertCSS: [],
+    executeScript: [],
+    fetch: [],
+  };
+  const storageData = {
+    llimphi_unsplash_key: "custom-user-key-123",
+  };
+
+  let clickHandler = null;
+  let messageHandler = null;
+
+  const sandbox = {
+    URL,
+    console,
+    fetch: async (url, init) => {
+      calls.fetch.push({ url, init });
+      if (url.includes("query=fail")) {
+        return { ok: false, status: 403, json: async () => ({}) };
+      }
+      return { ok: true, status: 200, json: async () => ({ results: [{ id: "1" }] }) };
+    },
+    chrome: {
+      storage: {
+        local: {
+          get: async (key) => ({ [key]: storageData[key] }),
+        },
+      },
+      scripting: {
+        insertCSS: async (opts) => {
+          calls.insertCSS.push(opts);
+        },
+        executeScript: async (opts) => {
+          calls.executeScript.push(opts);
+        },
+      },
+      action: {
+        onClicked: {
+          addListener: (fn) => {
+            clickHandler = fn;
+          },
+        },
+      },
+      runtime: {
+        onMessage: {
+          addListener: (fn) => {
+            messageHandler = fn;
+          },
+        },
+      },
+    },
+  };
+
+  vm.runInNewContext(backgroundCode, sandbox, { filename: "background.js" });
+
+  assert.equal(typeof clickHandler, "function");
+  assert.equal(typeof messageHandler, "function");
+
+  const defaultUrl = sandbox.buildUnsplashUrl({ query: "", page: 2 });
+  assert.match(defaultUrl, /^https:\/\/api\.unsplash\.com\/photos\?/);
+  assert.match(defaultUrl, /page=2/);
+
+  const searchUrl = sandbox.buildUnsplashUrl({
+    query: "mountain sunset",
+    page: 3,
+    clientId: "abc",
+  });
+  assert.match(searchUrl, /^https:\/\/api\.unsplash\.com\/search\/photos\?/);
+  assert.match(searchUrl, /client_id=abc/);
+  assert.match(searchUrl, /query=mountain\+sunset/);
+
+  // Guard contra URLs restringidas
+  clickHandler({ id: 10, url: "chrome://settings" });
+  clickHandler({ id: 11, url: "about:config" });
+  assert.equal(calls.executeScript.length, 0);
+
+  // Inicia starter.js en pestaña HTTPS
+  clickHandler({ id: 12, url: "https://example.com/" });
+  assert.equal(calls.executeScript.length, 1);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(calls.executeScript[0])), {
+    target: { tabId: 12 },
+    files: ["starter.js"],
+  });
+
+  // Inyección MAIN world de CSS y scripts
+  await new Promise((resolve) => {
+    const keepOpen = messageHandler(
+      { type: "LLIMPHI_INJECT_ASSETS" },
+      { tab: { id: 12 } },
+      (res) => {
+        assert.deepStrictEqual(JSON.parse(JSON.stringify(res)), { ok: true });
+        resolve();
+      }
+    );
+    assert.equal(keepOpen, true);
+  });
+
+  assert.equal(calls.insertCSS.length, 1);
+  assert.deepStrictEqual(
+    JSON.parse(JSON.stringify(calls.insertCSS[0].files)),
+    [
+      "editor/css/llimphi.css",
+      "editor/css/llimphi-enhancements.css",
+    ]
+  );
+  assert.equal(calls.executeScript[1].world, "MAIN");
+  assert.equal(calls.executeScript[1].files.at(-1), "editor/js/llimphi.js");
+
+  // Fetch Unsplash con clave personalizada y manejo de HTTP error
+  await new Promise((resolve) => {
+    messageHandler(
+      { type: "LLIMPHI_UNSPLASH_FETCH", payload: { query: "nature", page: 1 } },
+      {},
+      (res) => {
+        assert.equal(res.ok, true);
+        assert.deepStrictEqual(
+    JSON.parse(JSON.stringify(res.data)),
+    { results: [{ id: "1" }] }
+  );
+        assert.match(calls.fetch[0].url, /client_id=custom-user-key-123/);
+        resolve();
+      }
+    );
+  });
+
+  await new Promise((resolve) => {
+    messageHandler(
+      { type: "LLIMPHI_UNSPLASH_FETCH", payload: { query: "fail", page: 1 } },
+      {},
+      (res) => {
+        assert.equal(res.ok, false);
+        assert.equal(res.status, 403);
+        resolve();
+      }
+    );
+  });
+});
+
+test("bridge.js lee bootstrap, elimina el nodo del DOM, valida tokens y enruta almacenamiento", async () => {
+  const bridgeCode = readRepoFile("editor/js/modules/bridge.js");
+  const { document, FakeElement, byId } = createFakeDom();
+
+  const bootstrapNode = new FakeElement("script");
+  bootstrapNode.id = "llimphi-bootstrap-data";
+  bootstrapNode.textContent = JSON.stringify({
+    token: "secret-token-1",
+    editorUrl: "moz-extension://1234/editor/",
+    hostname: "ejemplo.test",
+    prefs: { fixed_right_panel: "1" },
+    siteStyles: { css: "body{color:red;}", annotated: "body{color:red;}", comments: {} },
+    hasCustomUnsplashKey: true,
+  });
+  document.body.appendChild(bootstrapNode);
+  document.registerElement(bootstrapNode);
+
+  const windowListeners = new Map();
+  const postedMessages = [];
+
+  const windowObj = {
+    location: { hostname: "ejemplo.test" },
+    addEventListener(type, fn) {
+      if (!windowListeners.has(type)) windowListeners.set(type, []);
+      windowListeners.get(type).push(fn);
+    },
+    postMessage(msg) {
+      postedMessages.push(msg);
+      if (msg.direction === "to-content") {
+        // Simula primero un mensaje falsificado con token incorrecto
+        for (const fn of windowListeners.get("message") || []) {
+          fn({
+            source: windowObj,
+            data: {
+              channel: "llimphi-bridge",
+              direction: "to-page",
+              token: "wrong-token",
+              requestId: msg.requestId,
+              ok: true,
+              data: "spoofed",
+            },
+          });
+          // Mensaje legítimo
+          fn({
+            source: windowObj,
+            data: {
+              channel: "llimphi-bridge",
+              direction: "to-page",
+              token: "secret-token-1",
+              requestId: msg.requestId,
+              ok: true,
+              data: { echoedAction: msg.action, payload: msg.payload },
+            },
+          });
+        }
+      }
+    },
+  };
+
+  const sandbox = {
+    window: windowObj,
+    document,
+    console,
+    Map,
+    Promise,
+    Date,
+    setTimeout,
+    clearTimeout,
+  };
+  sandbox.globalThis = sandbox;
+
+  vm.runInNewContext(bridgeCode, sandbox, { filename: "bridge.js" });
+
+  // El script inicial debe haberse removido del DOM
+  byId.delete("llimphi-bootstrap-data");
+  assert.equal(bootstrapNode.parentNode, null);
+
+  const bridge = windowObj.__llimphiBridge;
+  assert.ok(bridge);
+  assert.equal(bridge.getConfig().hostname, "ejemplo.test");
+  assert.equal(bridge.getPref("fixed_right_panel", "0"), "1");
+  assert.equal(bridge.getPref("missing_key", "fallback"), "fallback");
+
+  await bridge.savePref("hide_panel", "1");
+  assert.equal(bridge.getPref("hide_panel"), "1");
+  assert.equal(postedMessages[0].action, "SAVE_PREF");
+  assert.equal(postedMessages[0].token, "secret-token-1");
+
+  const unsplashRes = await bridge.fetchUnsplash("montaña", 2);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(unsplashRes)), {
+    echoedAction: "UNSPLASH_FETCH",
+    payload: { query: "montaña", page: 2 },
+  });
+
+  await bridge.saveSiteStyles({ css: "h1{color:blue;}", annotated: "h1{color:blue;}", comments: {} });
+  assert.equal(bridge.getConfig().siteStyles.css, "h1{color:blue;}");
+
+  await bridge.clearSiteStyles();
+  assert.equal(bridge.getConfig().siteStyles, null);
+
+  await bridge.setUnsplashKey("new-key");
+  assert.equal(bridge.getConfig().hasCustomUnsplashKey, true);
+});
+
+test("export-modal.js sanitiza nombres, evita XSS via textContent y maneja acciones", async () => {
+  const modalCode = readRepoFile("editor/js/modules/export-modal.js");
+  const { document } = createFakeDom();
+
+  const copiedTexts = [];
+  const createdBlobs = [];
+  let revokedUrls = [];
+  let clearCalled = false;
+
+  const sandbox = {
+    document,
+    console,
+    setTimeout,
+    requestAnimationFrame: (cb) => cb(),
+    Blob: class FakeBlob {
+      constructor(parts, opts) {
+        this.parts = parts;
+        this.opts = opts;
+        createdBlobs.push(this);
+      }
+    },
+    URL: {
+      createObjectURL: () => "blob:llimphi-test",
+      revokeObjectURL: (u) => revokedUrls.push(u),
+    },
+    navigator: {
+      clipboard: {
+        writeText: async (text) => {
+          copiedTexts.push(text);
+        },
+      },
+    },
+  };
+
+  sandbox.window = {
+    location: { hostname: "Mi-Sitio.Local" },
+    ...sandbox,
+  };
+  sandbox.globalThis = sandbox.window;
+
+  vm.runInNewContext(modalCode, sandbox, { filename: "export-modal.js" });
+  const api = sandbox.window.__llimphiExportModal;
+  assert.ok(api);
+
+  assert.equal(api.buildExportFilename("Example.COM:8080"), "example.com-8080-llimphi.css");
+  assert.equal(api.buildExportFilename(""), "estilos-llimphi.css");
+
+  const xssPayload = "</style><img src=x onerror=alert(1)> body { color: red; }";
+  const modalHandle = api.open(xssPayload, {
+    hostname: "demo.org",
+    onClear(closeFn) {
+      clearCalled = true;
+      closeFn();
+    },
+  });
+
+  assert.equal(modalHandle.overlay.getAttribute("role"), "dialog");
+  assert.equal(modalHandle.overlay.getAttribute("aria-modal"), "true");
+
+  const codeHost = document.getElementById("b-mode-css");
+  assert.ok(codeHost);
+  assert.equal(codeHost.textContent, xssPayload);
+  assert.equal(codeHost.children.length, 0, "No debe parsear HTML/XSS dentro de #b-mode-css");
+
+  const buttons = modalHandle.overlay.children[0].children[2].children;
+  assert.equal(buttons[0].textContent, "Copiar CSS");
+  assert.equal(buttons[1].textContent, "Descargar .css");
+  assert.equal(buttons[2].textContent, "Limpiar cambios");
+
+  buttons[0].click();
+  await Promise.resolve();
+  assert.equal(copiedTexts[0], xssPayload);
+
+  buttons[1].click();
+  assert.equal(createdBlobs.length, 1);
+  assert.equal(createdBlobs[0].parts[0], xssPayload);
+
+  // Esc cierra el modal
+  document.dispatchEvent({ type: "keydown", key: "Escape", preventDefault() {} });
+  assert.equal(modalHandle.overlay.parentNode, null);
+
+  // Reabrir y probar onClear
+  const modalHandle2 = api.open("a{margin:0}", {
+    onClear(closeFn) {
+      clearCalled = true;
+      closeFn();
+    },
+  });
+  modalHandle2.overlay.children[0].children[2].children[2].click();
+  assert.equal(clearCalled, true);
+  assert.equal(modalHandle2.overlay.parentNode, null);
+});
+
+test("editor.html, CSS y llimphi.js eliminan deuda WordPress/CORS y habilitan nuevas funciones", () => {
+  const html = readRepoFile("editor.html");
+  const baseCss = readRepoFile("editor/css/llimphi.css");
+  const enhCss = readRepoFile("editor/css/llimphi-enhancements.css");
+  const llimphiJs = readRepoFile("editor/js/llimphi.js");
+  const starterJs = readRepoFile("starter.js");
+
+  // Idioma, atribución, sin inline onclick ni modos WP muertos
+  assert.match(html, /<html lang="es"/);
+  assert.ok(html.includes("Hector Daniel Ayarachi Fuentes"));
+  assert.doesNotMatch(html, /\sonclick\s*=/i);
+  assert.doesNotMatch(html, /hide_premium_options_checkbox/);
+  assert.doesNotMatch(html, /wyp-upload-btn/);
+  assert.doesNotMatch(html, /animation-manager-btn/);
+  assert.doesNotMatch(html, /class='editor-tabs single-tab'/);
+
+  // CSS moderno y controles accesibles
+  assert.ok(html.includes("class='gap-section'"));
+  assert.ok(html.includes("id='aspect-ratio-group'"));
+  assert.ok(html.includes("id='object-fit-group'"));
+  assert.ok(html.includes("id=\"llimphi-reset-site-styles\""));
+  assert.ok(html.includes("id=\"llimphi-unsplash-key-input\""));
+  assert.ok(html.includes("role='button' tabindex='0'") || html.includes('role="button" tabindex="0"'));
+
+  // Desbloqueo en llimphi.css y estilos nuevos
+  assert.doesNotMatch(baseCss, /\.wyp-b-mode \.css-editor-btn,/);
+  assert.doesNotMatch(baseCss, /\.wyp-b-mode \.wyp-clear-btn\.yicon\.icon-no-alt,/);
+  assert.doesNotMatch(baseCss, /\.wyp-b-mode li\.show-css-menu/);
+  assert.ok(enhCss.includes(".gap-section"));
+  assert.ok(enhCss.includes(".llimphi-export-actions"));
+
+  // Regresiones JS críticas eliminadas
+  assert.doesNotMatch(starterJs, /(["'(]|^)\/\/fonts\.googleapis\.com/);
+  assert.doesNotMatch(llimphiJs, /(["'(]|^)\/\/fonts\.googleapis\.com/);
+  assert.doesNotMatch(starterJs, /wyp_get_details/);
+  assert.doesNotMatch(llimphiJs, /visualcsseditor\.com/);
+  assert.doesNotMatch(llimphiJs, /Upgrade [Tt]o Pro/);
+  assert.doesNotMatch(llimphiJs, /wyp-info-modal/);
+  assert.doesNotMatch(llimphiJs, /image_uploader/);
+  assert.doesNotMatch(llimphiJs, /document\.cookie/);
+  assert.doesNotMatch(llimphiJs, /o\.post\(window\.location\.href/);
+  assert.doesNotMatch(llimphiJs, /!1 == window\.ypData\.demo_mode \|\| !0 !== window\.bMode/);
+
+  // Características nuevas presentes
+  assert.ok(llimphiJs.includes("window.__llimphiBridge"));
+  assert.ok(llimphiJs.includes("window.__llimphiExportModal"));
+  assert.ok(llimphiJs.includes("window.__llimphiSchedulePersist"));
+  assert.ok(llimphiJs.includes("moz-extension"));
+  assert.ok(llimphiJs.includes("aspect-ratio") || html.includes("aspect-ratio"));
+});
