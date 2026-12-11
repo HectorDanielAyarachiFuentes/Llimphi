@@ -408,27 +408,55 @@
     });
   }
 
+  function adoptCssText(doc, cssText) {
+    if (!doc || !cssText || !doc.adoptedStyleSheets || !doc.defaultView || !doc.defaultView.CSSStyleSheet) {
+      return false;
+    }
+    try {
+      var sheet = new doc.defaultView.CSSStyleSheet();
+      sheet.replaceSync(cssText);
+      doc.adoptedStyleSheets = doc.adoptedStyleSheets.concat([sheet]);
+      return true;
+    } catch (_adoptCssErr) {
+      return false;
+    }
+  }
+
+  function adoptBlockedInlineStyles(doc) {
+    if (!doc || !doc.head) return false;
+    try {
+      var styles = doc.head.querySelectorAll("style");
+      var blocked = [];
+      for (var i = 0; i < styles.length; i++) {
+        var st = styles[i];
+        var txt = st && st.textContent ? st.textContent.trim() : "";
+        if (txt && !st.sheet) {
+          blocked.push(txt);
+        }
+      }
+      if (!blocked.length) return false;
+      return adoptCssText(doc, blocked.join("\n"));
+    } catch (_blockedErr) {
+      return false;
+    }
+  }
+
   function applyFrameCssWithFallback(iframeDoc, frameCssText) {
     if (!iframeDoc) return;
+    adoptBlockedInlineStyles(iframeDoc);
+    var combinedFrameCss =
+      (frameCssText || "") +
+      "\nhtml.yp-llimphi, html.yp-llimphi body, body.yp-llimphi { pointer-events: auto !important; }";
     var appliedInlineOrAdopted = false;
 
-    if (frameCssText) {
-      try {
-        if (iframeDoc.adoptedStyleSheets && iframeDoc.defaultView && iframeDoc.defaultView.CSSStyleSheet) {
-          var sheet = new iframeDoc.defaultView.CSSStyleSheet();
-          sheet.replaceSync(frameCssText);
-          iframeDoc.adoptedStyleSheets = iframeDoc.adoptedStyleSheets.concat([sheet]);
-          appliedInlineOrAdopted = true;
-        }
-      } catch (_e) {
-        // Fallback a <style> inline / <link> abajo
-      }
+    if (combinedFrameCss) {
+      appliedInlineOrAdopted = adoptCssText(iframeDoc, combinedFrameCss);
       if (!appliedInlineOrAdopted && iframeDoc.head && !iframeDoc.getElementById("llimphi-frame-inline")) {
         try {
           var inlineFrameStyle = iframeDoc.createElement("style");
           inlineFrameStyle.id = "llimphi-frame-inline";
           inlineFrameStyle.setAttribute("data-llimphi-ui", "true");
-          inlineFrameStyle.textContent = frameCssText;
+          inlineFrameStyle.textContent = combinedFrameCss;
           iframeDoc.head.appendChild(inlineFrameStyle);
           appliedInlineOrAdopted = true;
         } catch (_inlineErr) {}
@@ -443,11 +471,11 @@
       linkNode.type = "text/css";
       linkNode.media = "all";
       linkNode.onerror = function () {
-        if (frameCssText && iframeDoc.head && !iframeDoc.getElementById("llimphi-frame-inline")) {
+        if (combinedFrameCss && iframeDoc.head && !iframeDoc.getElementById("llimphi-frame-inline")) {
           var fallbackStyle = iframeDoc.createElement("style");
           fallbackStyle.id = "llimphi-frame-inline";
           fallbackStyle.setAttribute("data-llimphi-ui", "true");
-          fallbackStyle.textContent = frameCssText;
+          fallbackStyle.textContent = combinedFrameCss;
           iframeDoc.head.appendChild(fallbackStyle);
         }
       };
@@ -698,14 +726,17 @@
       return false;
     }
 
-    function unlockScrollAttrList(attrs) {
+    function unlockScrollAttrList(attrs, unlockScroll) {
       if (!Array.isArray(attrs)) return attrs;
       return attrs.map(function (pair) {
         if (!pair || pair[0] !== "style") return pair;
         var cleanStyle = String(pair[1] || "").replace(
-          /overflow(-y)?\s*:\s*hidden\s*;?/gi,
+          /pointer-events\s*:\s*none\s*;?/gi,
           ""
         );
+        if (unlockScroll) {
+          cleanStyle = cleanStyle.replace(/overflow(-y)?\s*:\s*hidden\s*;?/gi, "");
+        }
         return [pair[0], cleanStyle];
       });
     }
@@ -807,16 +838,19 @@
               if (acs.position === "fixed") {
                 ar = oNode.getBoundingClientRect();
                 var zVal = parseInt(acs.zIndex, 10) || 0;
-                var coversLargeArea = ar.width >= vpW * 0.55 && ar.height >= vpH * 0.4;
-                var hasMainContent = Boolean(oNode.querySelector("h1, main, article, header, nav"));
+                var coversLargeArea = ar.width >= vpW * 0.6 && ar.height >= vpH * 0.45;
+                var hasMainContent = Boolean(oNode.querySelector("h1, main, article, header, nav, form"));
                 var shortText = String(oNode.textContent || "").trim().length < 350;
                 if (
-                  zVal >= 500 &&
+                  zVal >= 20 &&
+                  acs.pointerEvents !== "none" &&
                   coversLargeArea &&
                   !hasMainContent &&
                   shortText &&
                   oNode.tagName !== "HEADER" &&
-                  oNode.tagName !== "NAV"
+                  oNode.tagName !== "NAV" &&
+                  oNode.tagName !== "MAIN" &&
+                  oNode.tagName !== "FOOTER"
                 ) {
                   nodesToPurge.push(clonedAll[elIdx]);
                   removedOverlay = true;
@@ -858,7 +892,7 @@
       // Eliminar capas publicitarias vacías, splash blockers y trackers conocidos sin tocar contenido real
       try {
         var adBlockSelectors =
-          "#intro-placement, [id^='google_ads_'], [id*='gpt_unit'], ins.adsbygoogle, [data-google-query-id], [id^='onetrust'], .fc-consent-root, [id^='taboola-'], [class*='bannerTopHeader'], [data-ad-slot]";
+          "#intro-placement, [id^='google_ads_'], [id*='gpt_unit'], ins.adsbygoogle, [data-google-query-id], [id^='onetrust'], .fc-consent-root, [id^='taboola-'], [class*='bannerTopHeader'], [data-ad-slot], .modal-backdrop, .drawer-backdrop, .offcanvas-backdrop, .v-overlay__scrim, [data-backdrop], .loading-overlay";
         var adCandidates = bodyClone.querySelectorAll(adBlockSelectors);
         for (var ai = adCandidates.length - 1; ai >= 0; ai--) {
           var adEl = adCandidates[ai];
@@ -930,10 +964,9 @@
     var hasScrollablePage =
       document.documentElement &&
       document.documentElement.scrollHeight > (window.innerHeight || 720) * 1.4;
-    if (removedOverlay || hasScrollablePage) {
-      htmlAttrs = unlockScrollAttrList(htmlAttrs);
-      bodyAttrs = unlockScrollAttrList(bodyAttrs);
-    }
+    var shouldUnlockScroll = removedOverlay || hasScrollablePage;
+    htmlAttrs = unlockScrollAttrList(htmlAttrs, shouldUnlockScroll);
+    bodyAttrs = unlockScrollAttrList(bodyAttrs, shouldUnlockScroll);
 
     var snapshot = {
       url: window.location.href,
@@ -984,6 +1017,7 @@
       var newDoc = parser.parseFromString(editorHtml, "text/html");
       if (document.head && newDoc.head) {
         document.head.replaceWith(document.importNode(newDoc.head, true));
+        adoptBlockedInlineStyles(document);
       }
       if (document.body && newDoc.body) {
         document.body.replaceWith(document.importNode(newDoc.body, true));

@@ -1199,14 +1199,23 @@ test("starter.js y llimphi.js protegen snapshot srcdoc y cierre para Firefox", (
   assert.match(starterCode, /LLIMPHI_FETCH_IMAGE_DATA/);
   assert.match(starterCode, /function isAdIframe\(/);
   assert.match(starterCode, /#intro-placement/);
+  assert.match(starterCode, /\.drawer-backdrop/);
+  assert.match(starterCode, /pointer-events:\s*auto\s*!important/);
+  assert.match(starterCode, /adoptBlockedInlineStyles/);
   assert.match(starterCode, /isNearViewport/);
   assert.match(starterCode, /unlockScrollAttrList/);
   assert.doesNotMatch(starterCode, /function applyAttrs\(/);
+
+  const guardCode = readRepoFile("editor/js/host-env-guard.js");
+  assert.match(guardCode, /requirejs/);
+  assert.match(readRepoFile("background.js"), /editor\/js\/host-env-guard\.js/);
 
   assert.match(
     llimphiCode,
     /"about:blank"\s*===\s*h\s*\|\|\s*"about:srcdoc"\s*===\s*h/
   );
+  assert.match(llimphiCode, /function syncCspDocStyles\(/);
+  assert.match(llimphiCode, /__LLIMPHI_ESC_COLON__/);
   assert.match(llimphiCode, /wyp-stock-thumb/);
   assert.match(llimphiCode, /triggerFallbackOnce/);
   assert.match(llimphiCode, /function parseBoolPref\(/);

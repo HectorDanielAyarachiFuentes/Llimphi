@@ -75,6 +75,29 @@ SLOW_SUBRESOURCE_HTML = TEST_PAGE_HTML.replace(
     '<img src="/slow-asset.png" alt="lento"></body>',
 )
 
+AMD_STRICT_HTML = """<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Moodle / RequireJS + Strict CSP Test</title>
+  <script>
+    function define() {}
+    define.amd = {};
+    function requirejs() {}
+    function require() {}
+    window.module = { exports: {} };
+    window.exports = window.module.exports;
+  </script>
+</head>
+<body style="pointer-events:none;margin:0;padding-left:140px;">
+  <main id="page-wrap">
+    <h1 id=":r0:" class="hover:text-blue-500">Portal Académico</h1>
+    <p id="desc">Contenido editable bajo RequireJS y CSP estricto.</p>
+  </main>
+  <div class="drawer-backdrop" style="position:fixed;inset:0;z-index:40;background:rgba(0,0,0,0.02);"></div>
+</body>
+</html>"""
+
 
 class SimpleTestHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
@@ -107,9 +130,16 @@ class SimpleTestHandler(http.server.BaseHTTPRequestHandler):
                 "Content-Security-Policy",
                 "img-src 'self' data: blob:; style-src 'self' 'unsafe-inline';",
             )
+        if self.path.startswith("/amd-strict"):
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'self'; style-src 'self'; img-src 'self' data: blob:; script-src 'self' 'unsafe-inline';",
+            )
         self.end_headers()
         body = (
-            SLOW_SUBRESOURCE_HTML
+            AMD_STRICT_HTML
+            if self.path.startswith("/amd-strict")
+            else SLOW_SUBRESOURCE_HTML
             if self.path.startswith("/slow")
             else CSP_PAGE_HTML
             if self.path.startswith("/csp")
@@ -504,7 +534,46 @@ def main():
                     finally:
                         img_server.shutdown()
 
-                    print(f"E2E_PLAYWRIGHT_PASS: Carga rápida ({elapsed_slow:.2f}s lenta / {elapsed_blocked:.2f}s DENY) + Galería stock CSP + Interfaz original verificados en Chromium.")
+                    # 5. Prueba página estilo Moodle/RequireJS (define.amd + module) + CSP style-src 'self' + backdrop + pointer-events:none
+                    amd_page = context.new_page()
+                    amd_errors = []
+                    amd_page.on("pageerror", lambda err: amd_errors.append(str(err)))
+                    amd_url = f"http://127.0.0.1:{port}/amd-strict.html"
+                    amd_page.goto(amd_url, wait_until="domcontentloaded")
+                    sw.evaluate(
+                        """async (targetUrl) => {
+                            const tabs = await chrome.tabs.query({ url: targetUrl });
+                            await chrome.scripting.executeScript({
+                                target: { tabId: tabs[0].id },
+                                files: ['starter.js'],
+                            });
+                        }""",
+                        amd_url,
+                    )
+                    amd_page.locator(".wyp-iframe-loader").wait_for(state="hidden", timeout=5000)
+                    assert not amd_errors, f"Errores JS en página RequireJS/CSP: {amd_errors}"
+                    amd_frame = amd_page.frame_locator("#iframe")
+                    assert amd_frame.locator(".drawer-backdrop").count() == 0, "El backdrop debió purgarse"
+                    amd_frame.locator("h1").click()
+                    time.sleep(0.25)
+                    crnt_label = amd_page.locator("#wyp-crnt-el").text_content().strip()
+                    assert crnt_label != "Ningún elemento seleccionado", f"No seleccionó h1: {crnt_label}"
+                    assert "\\\\" not in crnt_label, f"Etiqueta corrupta con barra Tailwind: {crnt_label}"
+                    amd_page.locator(".text-option > h3").click()
+                    amd_page.locator("#color-group .wyp-color-background").click()
+                    amd_page.locator("#color-group .iris-picker").wait_for(state="visible", timeout=5000)
+                    amd_page.evaluate("""() => {
+                        const c = document.getElementById('wyp-color');
+                        c.value = '#ff0000';
+                        c.dispatchEvent(new Event('change', { bubbles: true }));
+                    }""")
+                    time.sleep(0.25)
+                    h1_color = amd_frame.locator("h1").evaluate("el => getComputedStyle(el).color")
+                    assert h1_color == "rgb(255, 0, 0)", f"Edición visual falló bajo style-src self CSP: {h1_color}"
+                    assert not amd_errors, f"Errores JS al editar página RequireJS/CSP: {amd_errors}"
+                    amd_page.close()
+
+                    print(f"E2E_PLAYWRIGHT_PASS: Carga rápida ({elapsed_slow:.2f}s lenta / {elapsed_blocked:.2f}s DENY) + Galería stock CSP + RequireJS/CSP estricto verificados en Chromium.")
                 finally:
                     context.close()
     finally:

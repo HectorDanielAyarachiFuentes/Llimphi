@@ -1,4 +1,4 @@
-(function(o) {
+(function (o) {
         "use strict";
         window.bMode = true;
 
@@ -22,6 +22,80 @@
                 return void 0 === a || 0 === a.length ? "" : (a + " /*").replace(/\n/g, "").replace(/\s+/g, " ").replace(/\s+:\s+/g, ":")
         }
 
+        function syncCspDocStyles(targetDoc) {
+                if (!targetDoc || !targetDoc.adoptedStyleSheets || !targetDoc.defaultView || !targetDoc.defaultView.CSSStyleSheet) return;
+                try {
+                        var styles = targetDoc.querySelectorAll("style");
+                        var blockedChunks = [];
+                        for (var i = 0; i < styles.length; i++) {
+                                var st = styles[i];
+                                if (!st || st.hasAttribute("data-llimphi-snapshot") || st.id === "llimphi-frame-inline") continue;
+                                var txt = st.textContent || "";
+                                if (txt.trim() && !st.sheet) {
+                                        blockedChunks.push(txt);
+                                }
+                        }
+                        var joined = blockedChunks.join("\n");
+                        var sheet = targetDoc.__llimphiCspMirrorSheet || null;
+                        if (!joined) {
+                                if (sheet && sheet.__lastCss !== "") {
+                                        sheet.replaceSync("");
+                                        sheet.__lastCss = "";
+                                }
+                                return;
+                        }
+                        if (!sheet) {
+                                sheet = new targetDoc.defaultView.CSSStyleSheet();
+                                sheet.__lastCss = "";
+                                targetDoc.__llimphiCspMirrorSheet = sheet;
+                                targetDoc.adoptedStyleSheets = targetDoc.adoptedStyleSheets.concat([sheet]);
+                        } else if (targetDoc.adoptedStyleSheets.indexOf(sheet) === -1) {
+                                targetDoc.adoptedStyleSheets = targetDoc.adoptedStyleSheets.concat([sheet]);
+                        }
+                        if (sheet.__lastCss !== joined) {
+                                sheet.replaceSync(joined);
+                                sheet.__lastCss = joined;
+                        }
+                } catch (_cspErr) { }
+        }
+
+        function attachCspStyleObserver(targetDoc) {
+                if (!targetDoc || !targetDoc.documentElement || targetDoc.__llimphiCspObserver || typeof MutationObserver === "undefined") return;
+                try {
+                        var scheduled = false;
+                        var scheduleSync = function () {
+                                if (scheduled) return;
+                                scheduled = true;
+                                Promise.resolve().then(function () {
+                                        scheduled = false;
+                                        syncCspDocStyles(targetDoc);
+                                });
+                        };
+                        var obs = new MutationObserver(function (mutations) {
+                                for (var m = 0; m < mutations.length; m++) {
+                                        var mut = mutations[m];
+                                        if (mut.target && mut.target.tagName === "STYLE") {
+                                                scheduleSync();
+                                                return;
+                                        }
+                                        var added = mut.addedNodes;
+                                        if (added && added.length) {
+                                                for (var a = 0; a < added.length; a++) {
+                                                        var n = added[a];
+                                                        if (n && n.nodeType === 1 && (n.tagName === "STYLE" || (n.querySelector && n.querySelector("style")))) {
+                                                                scheduleSync();
+                                                                return;
+                                                        }
+                                                }
+                                        }
+                                }
+                        });
+                        obs.observe(targetDoc.documentElement, { childList: !0, subtree: !0, characterData: !0 });
+                        targetDoc.__llimphiCspObserver = obs;
+                        syncCspDocStyles(targetDoc);
+                } catch (_obsErr) { }
+        }
+
         function r(e, t, a) {
                 if (e = e.replace(/\/\*/g, "\n/*").replace(/\*\//g, "*/\n"), J(a) && (a = ""), K(t)) {
                         "a" != a && (Gi.find("[data-source-mode='" + t + "']").addClass("wyp-data-updated wyp-data-only-updated"), o(
@@ -29,11 +103,13 @@
                         var i = an.querySelector("[data-source-mode=\"" + t + "\"]");
                         null !== i && (i.textContent = e)
                 } else "a" != a && (St().addClass("wyp-data-updated wyp-data-only-updated"), o(".active-customizing-list").addClass(
-                        "customizing-type-updated")), an.getElementById("wyp-styles-area").textContent = e
+                        "customizing-type-updated")), an.getElementById("wyp-styles-area").textContent = e;
+                syncCspDocStyles(an)
         }
 
         function l(e, t) {
-                e = e.replace(/\/\*/g, "\n/*").replace(/\*\//g, "*/\n"), K(t) ? an.querySelector("[data-source-mode=\"" + t + "\"]").appendChild(an.createTextNode(e)) : an.getElementById("wyp-styles-area").appendChild(an.createTextNode(e))
+                e = e.replace(/\/\*/g, "\n/*").replace(/\*\//g, "*/\n"), K(t) ? an.querySelector("[data-source-mode=\"" + t + "\"]").appendChild(an.createTextNode(e)) : an.getElementById("wyp-styles-area").appendChild(an.createTextNode(e));
+                syncCspDocStyles(an)
         }
 
         function d(e) {
@@ -43,16 +119,16 @@
                         i;
                 return -1 == e.indexOf("@media") ? i = e.split("{")[1].split("}")[0] : (t = e.match(/@media(.*?){/g)[0].replace(/(^@media(\s+)|\{$)/g,
                         ""), i = e.split("{")[2].split("}")[0]), -1 != a.indexOf("@media") && (a = e.split("{")[1].split("{")[0]), i = i.split(
-                        ":")[0], "/* [rule=" + i.trim() + "] [selector=" + gi(a.trim()) + "] [msize=" + t.trim() + "] */ " + e.trim()
+                                ":")[0], "/* [rule=" + i.trim() + "] [selector=" + gi(a.trim()) + "] [msize=" + t.trim() + "] */ " + e.trim()
         }
 
         function p(e, t, a) {
                 t = t.match(/\[(.*?)\]/g);
                 for (var i = e.split("/*"), n = [], s = t.length, r = o.trim(t[0]), l = o.trim(t[1]), d = o.trim(t[2]), p = 0, c; p < i.length; p++)(c =
                         i[p], !(a && -1 != c.indexOf("YPtoAddBreakpoint"))) && (1 != s || "[style]" != r || -1 != c.indexOf("[msize=") && -1 !=
-                        c.indexOf("[selector=") && -1 != c.indexOf("[rule=")) && (3 == s && -1 != c.indexOf(r) && -1 != c.indexOf(l) && -1 != c
-                        .indexOf(d) && n.push(c), 2 == s && -1 != c.indexOf(r) && -1 != c.indexOf(l) && n.push(c), 1 == s && (-1 != c.indexOf(
-                                r) || "[style]" == r) && n.push(c));
+                                c.indexOf("[selector=") && -1 != c.indexOf("[rule=")) && (3 == s && -1 != c.indexOf(r) && -1 != c.indexOf(l) && -1 != c
+                                        .indexOf(d) && n.push(c), 2 == s && -1 != c.indexOf(r) && -1 != c.indexOf(l) && n.push(c), 1 == s && (-1 != c.indexOf(
+                                                r) || "[style]" == r) && n.push(c));
                 return n
         }
 
@@ -60,7 +136,7 @@
                 t = t.match(/\[(.*?)\]/g);
                 for (var a = e.split("/*"), i = t.length, n = o.trim(t[0]), s = o.trim(t[1]), r = o.trim(t[2]), l = -1, d = 0, p; d < a.length; d++)
                         if (p = a[d], 1 != i || "[style]" != n || -1 != p.indexOf("[msize=") && -1 != p.indexOf("[selector=") && -1 != p.indexOf(
-                                        "[rule=")) {
+                                "[rule=")) {
                                 if (3 == i && -1 != p.indexOf(n) && -1 != p.indexOf(s) && -1 != p.indexOf(r)) {
                                         l = d;
                                         break
@@ -100,7 +176,7 @@
                                 y;
                         for (g = 0; g < h.length; g++)(m = h[g], !(1 >= m.length)) && (y = m.match(/\[msize\=(.*?)\]/)[0], -1 != y.indexOf(
                                 "max-width") && -1 == y.indexOf("and") ? l.push(m) : -1 != y.indexOf("min-width") && -1 == y.indexOf("and") ? p
-                                .push(m) : c.push(m))
+                                        .push(m) : c.push(m))
                 }
                 if (-1 != r.indexOf("max-width") && -1 == r.indexOf("and")) {
                         for (null != a && (a -= c.length), g = l.length; g--;)
@@ -111,7 +187,7 @@
                                 if (m = l[g], -1 != m.indexOf(s) && -1 != m.indexOf(r)) {
                                         null == a ? l.splice(g + 1, 0, t) : l.splice(a, 0, t), u = !0;
                                         break
-                                }(0 === l.length || !1 === u) && (null == a ? l.push(t) : l.splice(a, 0, t))
+                                } (0 === l.length || !1 === u) && (null == a ? l.push(t) : l.splice(a, 0, t))
                 } else if (-1 != r.indexOf("min-width") && -1 == r.indexOf("and")) {
                         for (null != a && (a = a - l.length - c.length), g = p.length; g--;)
                                 if (m = p[g], -1 != m.indexOf(n) && -1 != m.indexOf(s) && -1 != m.indexOf(r)) {
@@ -121,7 +197,7 @@
                                 if (m = p[g], -1 != m.indexOf(s) && -1 != m.indexOf(r)) {
                                         null == a ? p.splice(g + 1, 0, t) : p.splice(a, 0, t), u = !0;
                                         break
-                                }(0 === p.length || !1 === u) && (null == a ? p.push(t) : p.splice(a, 0, t))
+                                } (0 === p.length || !1 === u) && (null == a ? p.push(t) : p.splice(a, 0, t))
                 } else {
                         for (u = !1, g = c.length; g--;)
                                 if (m = c[g], -1 != m.indexOf(n) && -1 != m.indexOf(s) && -1 != m.indexOf(r)) {
@@ -131,7 +207,7 @@
                                 if (m = c[g], -1 != m.indexOf(s) && -1 != m.indexOf(r)) {
                                         null == a ? c.splice(g + 1, 0, t) : c.splice(a, 0, t), u = !0;
                                         break
-                                }(0 === c.length || !1 === u) && (null == a ? c.push(t) : c.splice(a, 0, t))
+                                } (0 === c.length || !1 === u) && (null == a ? c.push(t) : c.splice(a, 0, t))
                 }
                 return f(c, l, p, !1)
         }
@@ -144,7 +220,7 @@
                                 d, p;
                         for (r = 0; r < l.length; r++)(d = l[r], !(1 >= d.length)) && (p = d.match(/\[msize\=(.*?)\]/)[0], -1 != p.indexOf(
                                 "max-width") && -1 == p.indexOf("and") ? n.push(d) : -1 != p.indexOf("min-width") && -1 == p.indexOf("and") ? s
-                                .push(d) : e.push(d))
+                                        .push(d) : e.push(d))
                 }
                 var c = {},
                         u = {},
@@ -153,13 +229,13 @@
                         g, h, y, w, v;
                 for (n = n.filter(Boolean), s = s.filter(Boolean), r = 0; r < n.length; r++) g = n[r].match(/\[msize\=(.*?)\]/)[0].replace(/\D/g, ""),
                         c[g] || (c[g] = []), c[g].push(n[r]);
-                for (h = Object.keys(c).sort(function(e, t) {
-                                return t - e
-                        }), r = 0; r < h.length; r++) m.push(c[h[r]]);
+                for (h = Object.keys(c).sort(function (e, t) {
+                        return t - e
+                }), r = 0; r < h.length; r++) m.push(c[h[r]]);
                 for (r = 0; r < s.length; r++) g = s[r].match(/\[msize\=(.*?)\]/)[0].replace(/\D/g, ""), u[g] || (u[g] = []), u[g].push(s[r]);
-                for (y = Object.keys(u).sort(function(e, t) {
-                                return e - t
-                        }), r = 0; r < y.length; r++) f.push(u[y[r]]);
+                for (y = Object.keys(u).sort(function (e, t) {
+                        return e - t
+                }), r = 0; r < y.length; r++) f.push(u[y[r]]);
                 var b = [];
                 for (r = 0; r < m.length; r++)
                         for (v = 0; v < m[r].length; v++) b.push(m[r][v]);
@@ -183,7 +259,7 @@
                 if (null == e && (e = E(), t = 0), "single" == e ? n.setSession(b.singleData) : "template" == e ? n.setSession(b.templateData) : n
                         .setSession(b.globalData), n.getSession().setUseWrapMode(!0), n.getSession().setUseWorker(!1), n.setOption("tabSize", 2), 0 ==
                         t && (o(".editor-tabs").removeClass("active"), o(".editor-tabs[data-type-value='" + e + "']").addClass("active")), A() &&
-                        setTimeout(function() {
+                        setTimeout(function () {
                                 X()
                         }, window.Yellow2Delay), window.history.pushState && 0 < window.location.href.split("wyp_mode=").length && o.urlParam(
                                 "wyp_mode") != e && 2 < x) {
@@ -235,7 +311,7 @@
                         if (e.showCancelButton) {
                                 i = o("<span class='cancel'>Cancelar</span>");
                                 a.find(".button-container").append(i);
-                                i.on("click", function() {
+                                i.on("click", function () {
                                         tn.find(".yellow-overlay").remove();
                                 });
                         }
@@ -243,14 +319,14 @@
                         a.find(".button-container").append(n);
                         if (e.confirmButtonText) n.text(String(e.confirmButtonText));
                         if (e.confirmButtonColor) n.css("background-color", e.confirmButtonColor);
-                        n.on("click", function() {
+                        n.on("click", function () {
                                 t && t();
                                 tn.find(".yellow-overlay").remove();
                         });
                 }
                 tn.find(".yellow-overlay").remove();
                 tn.append(a);
-                setTimeout(function() {
+                setTimeout(function () {
                         a.css("opacity", "1");
                 }, 5);
         }
@@ -311,7 +387,7 @@
                 if ("typography" == e) {
                         window.colorJsonList = [], o(
                                 ".info-color-scheme-list,.info-font-family-list,.info-animation-list,.info-basic-typography-list,.info-image-list"
-                                ).empty();
+                        ).empty();
                         var c = o(".info-color-scheme-list"),
                                 u = o(".info-font-family-list"),
                                 m = o(".info-image-list"),
@@ -324,14 +400,14 @@
                                 k = Math.round(10 * parseFloat(Ji.css("fontSize"))) / 10,
                                 z = Math.round(10 * parseFloat(b.css("fontSize"))) / 10;
                         for (w = Ji.css("fontFamily"), v = b.css("fontFamily"), g.append("<li><span class=\"typo-list-left\">" + qi.general +
-                                        " (body)</span><span class=\"typo-list-right\"><span>" + k + "px, " + P(w) + "</span></span></li>").append(
+                                " (body)</span><span class=\"typo-list-right\"><span>" + k + "px, " + P(w) + "</span></span></li>").append(
                                         "<li><span class=\"typo-list-left\">" + qi.paragraph + "</span><span class=\"typo-list-right\"><span>" + z +
                                         "px, " + P(v) + "</span></span></li>"), b.remove(), s = "", r = 1; 6 >= r; r++) {
                                 d = Ji.find("#wyp-heading-test-level-" + r);
                                 var O = parseFloat(d.css("fontSize"));
                                 O = Math.round(10 * O) / 10, h = d.css("fontFamily"), s += "<li><span class=\"typo-list-left\">" + qi.heading_level +
                                         " " + r + "</span><span class=\"typo-list-right\"><span>" + O + "px, " + P(h) + "</span></span></li>", d
-                                        .remove()
+                                                .remove()
                         }
                         g.append(s);
                         var D = [],
@@ -374,12 +450,12 @@
                                                 "\" style=\"width:" + X + "%;background-color:" + D[r] + ";\"></div>"
                                 } c.append(s), s = "";
                         var V = [];
-                        for (o.each(T, function(e, t) {
-                                        -1 === o.inArray(t, V) && V.push(t)
-                                }), r = 0; r < V.length; r++) - 1 === V[r].indexOf("wyp_rand=") && -1 === V[r].indexOf("wyp_mode=") && -1 === V[r]
+                        for (o.each(T, function (e, t) {
+                                -1 === o.inArray(t, V) && V.push(t)
+                        }), r = 0; r < V.length; r++) - 1 === V[r].indexOf("wyp_rand=") && -1 === V[r].indexOf("wyp_mode=") && -1 === V[r]
                                 .indexOf("bing.com/action/") && (s += "<img src='" + V[r] + "' />");
                         for ("" == s ? (m.prev("h3").remove(), m.remove()) : m.append(s), s = "", r = 0; r < A.length; r++) s += "<li>" + A[r] +
-                        "</li>";
+                                "</li>";
                         for (u.append(s), s = "", r = 0; r < S.length; r++) s += "<li>" + S[r] + "</li>";
                         f.append(s), 0 == S.length ? o("#animations-heading").hide() : o("#animations-heading").show()
                 } else if ("element" == e) {
@@ -394,23 +470,23 @@
                                         Q = J.attr("id");
                                 K(Q) && "" !== Q && U.append("<li><span class=\"typo-list-left\">" + qi.element_id +
                                         "</span><span class=\"typo-list-right\"><span>#" + Q + "</span></span></li>"), U.append(
-                                        "<li><span class=\"typo-list-left\">" + qi.tag + "</span><span class=\"typo-list-right\"><span>" + J
-                                        .prop("tagName") + "</span></span></li>"), U.append("<li><span class=\"typo-list-left\">" + qi
-                                        .affected_els + "</span><span class=\"typo-list-right\"><span>" + (parseInt(Ji.find(
-                                                ".wyp-selected-others").length) + 1) + "</span></span></li>");
+                                                "<li><span class=\"typo-list-left\">" + qi.tag + "</span><span class=\"typo-list-right\"><span>" + J
+                                                        .prop("tagName") + "</span></span></li>"), U.append("<li><span class=\"typo-list-left\">" + qi
+                                                                .affected_els + "</span><span class=\"typo-list-right\"><span>" + (parseInt(Ji.find(
+                                                                        ".wyp-selected-others").length) + 1) + "</span></span></li>");
                                 var ee = B(J, []),
                                         te;
                                 for (s = "", te = 0; te < ee.length; te++) s += "<li>." + ee[te] + "</li>";
                                 if ($.append(s), 0 === $.find("li").length ? o(".info-element-classes-section").hide() : o(
-                                                ".info-element-classes-section").show(), G.append("<li>" + _a() + "</li>"), 0 < J.text().length) {
+                                        ".info-element-classes-section").show(), G.append("<li>" + _a() + "</li>"), 0 < J.text().length) {
                                         q.append("<li class=\"contrast-accessibility\"><span class=\"typo-list-left\">Text Contrast</span><span class=\"typo-list-right\"><span>" +
                                                 ia() + "</span></span></li>");
                                         var ae = parseFloat(J.height()) / ta(J);
                                         2 <= ae && q.append(
                                                 "<li class=\"line-spacing-accessibility\"><span class=\"typo-list-left\">Line Spacing</span><span class=\"typo-list-right\"><span>" +
                                                 aa() + "</span></span></li>"), q.append(
-                                                "<li class=\"font-size-accessibility\"><span class=\"typo-list-left\">Legibility</span><span class=\"typo-list-right\"><span>" +
-                                                ea() + "</span></span></li>")
+                                                        "<li class=\"font-size-accessibility\"><span class=\"typo-list-left\">Legibility</span><span class=\"typo-list-right\"><span>" +
+                                                        ea() + "</span></span></li>")
                                 }
                                 0 === q.find("li").length ? o(".info-element-accessibility-section").hide() : o(".info-element-accessibility-section")
                                         .show();
@@ -420,7 +496,7 @@
                                 var ne = o("<div />").append(ie).html();
                                 ne = ne.replace(/(\s+)?style=\"\"/, ""), o(".info-element-dom").val(ne)
                         } else o(".info-no-element-selected").show(), o(".info-element-selected-section").hide()
-                }!0 == t && Ji.addClass("wyp-wf-on"), Z(), o(".info-element-accessibility li").tooltip("destroy"), o(".font-size-accessibility")
+                } !0 == t && Ji.addClass("wyp-wf-on"), Z(), o(".info-element-accessibility li").tooltip("destroy"), o(".font-size-accessibility")
                         .tooltip({
                                 trigger: "hover",
                                 container: ".advanced-info-box-inner",
@@ -450,7 +526,7 @@
 
         function Z() {
                 new ClipboardJS(".info-color-scheme-list div", {
-                        text: function(e) {
+                        text: function (e) {
                                 return Pi(e.getAttribute("data-color"))
                         }
                 }), o(".info-color-scheme-list > div").tooltip("destroy"), o(".info-color-scheme-list > div").tooltip({
@@ -458,14 +534,14 @@
                         trigger: "manual",
                         container: ".advanced-info-box-inner",
                         html: !0
-                }), o(".info-color-scheme-list > div").on("mouseenter", function() {
+                }), o(".info-color-scheme-list > div").on("mouseenter", function () {
                         o(this).attr("data-original-title", Pi(o(this).attr("data-color"))).tooltip("fixTitle").tooltip("show")
-                }), o(".info-color-scheme-list > div").on("click", function() {
+                }), o(".info-color-scheme-list > div").on("click", function () {
                         o(this).attr("data-original-title", "¡Copiado!").tooltip("fixTitle").tooltip("show")
-                }), o(".info-color-scheme-list > div").on("mouseleave", function() {
+                }), o(".info-color-scheme-list > div").on("mouseleave", function () {
                         o(this).tooltip("hide")
                 }), new ClipboardJS(".info-image-list img", {
-                        text: function(e) {
+                        text: function (e) {
                                 return e.getAttribute("src")
                         }
                 }), o(".info-image-list img").tooltip("destroy"), o(".info-image-list img").tooltip({
@@ -474,11 +550,11 @@
                         trigger: "manual",
                         container: ".advanced-info-box-inner",
                         html: !0
-                }), o(".info-image-list img").on("mouseenter", function() {
+                }), o(".info-image-list img").on("mouseenter", function () {
                         o(this).attr("data-original-title", "Copiar URL").tooltip("fixTitle").tooltip("show")
-                }), o(".info-image-list img").on("click", function() {
+                }), o(".info-image-list img").on("click", function () {
                         o(this).attr("data-original-title", "¡Copiado!").tooltip("fixTitle").tooltip("show")
-                }), o(".info-image-list img").on("mouseleave", function() {
+                }), o(".info-image-list img").on("mouseleave", function () {
                         o(this).tooltip("hide")
                 })
         }
@@ -522,7 +598,7 @@
                         "body.wyp-css-ed-act.wyp-fix-leftbar:not(.wyp-css-ed-drgable) #ed-elt-tr ul li:not(.active):after{border-left-color:#d7d7d7 !important;}",
                         a +=
                         "body.wyp-css-ed-act.wyp-fix-leftbar:not(.wyp-css-ed-drgable) #ed-elt-tr ul li.active{background-color:#f8f8f8 !important;}"
-                        ), t && (a += ".wyp-css-ed-drgable #cssData{height: " + t + "px;}.wyp-css-ed-drgable #leftAreaEditor{height: calc(" +
+                ), t && (a += ".wyp-css-ed-drgable #cssData{height: " + t + "px;}.wyp-css-ed-drgable #leftAreaEditor{height: calc(" +
                         t + "px + 36px);}"), a += "}</style>", tn.find("#csseditor-personalized-view").remove(), tn.append(a)
         }
 
@@ -536,38 +612,38 @@
                 var r = o("#iframe-general-style"),
                         l, d;
                 if (e || r.remove(), i || (window.ypData["vsl-css-vi-active"] && (t += o("#vsl-css-vi").width()), window.ypData["wyp-css-ed-act"] && !
-                                window.ypData["wyp-css-ed-drgable"] && (t += o("#leftAreaEditor").width())), d = a - t, window.ypData["wyp-fix-pan"] &&
+                        window.ypData["wyp-css-ed-drgable"] && (t += o("#leftAreaEditor").width())), d = a - t, window.ypData["wyp-fix-pan"] &&
                         !1 == tn.hasClass("wyp-cln-lo-panel-only") && !1 == tn.hasClass("wyp-cln-lo-manual") && !1 == T() && (t += o(".ed-pnl")
-                .width()), l = a - t, e) return l;
+                                .width()), l = a - t, e) return l;
                 var p = "<style id='iframe-general-style'>";
                 if (p += "#iframe{width:" + l + "px;}", window.ypOption.fixed_left_bar && !1 === i && (p += "#iframe{margin-left:" + n + "px;}"), i)
                         if (s = o(".ed-pnl").width(), window.ypOption.fixed_left_bar && window.ypOption.fixed_right_panel && !1 === tn.hasClass(
-                                        "wyp-cln-lo-manual") && !1 === tn.hasClass("wyp-cln-lo-panel-only") && !1 === T()) p +=
-                                ".responsive-size-text,#iframe{left:calc(50% - (" + s + "px/2) + (" + n + "px/2)) !important;}", p +=
-                                ".breakpoint-bar{margin-left:" + n + "px !important;width:calc(100% - " + s + "px - " + n + "px) !important;}";
+                                "wyp-cln-lo-manual") && !1 === tn.hasClass("wyp-cln-lo-panel-only") && !1 === T()) p +=
+                                        ".responsive-size-text,#iframe{left:calc(50% - (" + s + "px/2) + (" + n + "px/2)) !important;}", p +=
+                                        ".breakpoint-bar{margin-left:" + n + "px !important;width:calc(100% - " + s + "px - " + n + "px) !important;}";
                         else if (window.ypOption.fixed_left_bar && !0 === window.ypOption.fixed_right_panel && tn.hasClass("wyp-cln-lo-manual")) p +=
-                        ".responsive-size-text,#iframe{left:calc(50% + (" + n + "px/2)) !important;}", p += ".breakpoint-bar{margin-left:" + n +
-                        "px !important;width:calc(100% - " + n + "px) !important;}";
-                else if (window.ypOption.fixed_left_bar && !0 === window.ypOption.fixed_right_panel && tn.hasClass("wyp-cln-lo-panel-only")) {
-                        var c = o("#vsl-css-vi").width();
-                        p += ".responsive-size-text,#iframe{left:calc(50% - (" + c + "px/2) + (" + n + "px/2)) !important;}", p +=
-                                ".breakpoint-bar{margin-left:" + n + "px !important;width:calc(100% - " + c + "px - " + n + "px) !important;}"
-                } else window.ypOption.fixed_left_bar && !1 === window.ypOption.fixed_right_panel ? (p +=
+                                ".responsive-size-text,#iframe{left:calc(50% + (" + n + "px/2)) !important;}", p += ".breakpoint-bar{margin-left:" + n +
+                                "px !important;width:calc(100% - " + n + "px) !important;}";
+                        else if (window.ypOption.fixed_left_bar && !0 === window.ypOption.fixed_right_panel && tn.hasClass("wyp-cln-lo-panel-only")) {
+                                var c = o("#vsl-css-vi").width();
+                                p += ".responsive-size-text,#iframe{left:calc(50% - (" + c + "px/2) + (" + n + "px/2)) !important;}", p +=
+                                        ".breakpoint-bar{margin-left:" + n + "px !important;width:calc(100% - " + c + "px - " + n + "px) !important;}"
+                        } else window.ypOption.fixed_left_bar && !1 === window.ypOption.fixed_right_panel ? (p +=
                                 ".responsive-size-text,#iframe{left:calc(50% + (" + n + "px/2)) !important;}", p += ".breakpoint-bar{margin-left:" + n +
                                 "px !important;width:calc(100% - " + n + "px) !important;}") : !1 === window.ypOption.fixed_left_bar && window.ypOption
-                        .fixed_right_panel && (p += ".responsive-size-text,#iframe{left:calc(50% - (" + s + "px/2)) !important;}", p +=
-                                ".breakpoint-bar{width:calc(100% - " + s + "px) !important;}");
+                                        .fixed_right_panel && (p += ".responsive-size-text,#iframe{left:calc(50% - (" + s + "px/2)) !important;}", p +=
+                                                ".breakpoint-bar{width:calc(100% - " + s + "px) !important;}");
                 p += "</style>", tn.append(p), window.ypData.editor_context_menu_open && _().contextMenu("hide"), i && j()
         }
 
         function H() {
                 var e = [];
-                0 < o(".wyp-anim-process-bar-area").length && o(".wyp-anim-process-bar-area").each(function() {
-                                var t = o(this).attr("data-selector-full"); - 1 == e.indexOf(t) && e.push(t)
-                        }), o(".wyp-animate-manager [data-toggle='tooltipAnim']").tooltip("destroy"), 0 < o(
-                                ".wyp-anim-process-bar-delay.ui-resizable-e,.wyp-anim-process-bar.ui-resizable-e").length && o(
+                0 < o(".wyp-anim-process-bar-area").length && o(".wyp-anim-process-bar-area").each(function () {
+                        var t = o(this).attr("data-selector-full"); - 1 == e.indexOf(t) && e.push(t)
+                }), o(".wyp-animate-manager [data-toggle='tooltipAnim']").tooltip("destroy"), 0 < o(
+                        ".wyp-anim-process-bar-delay.ui-resizable-e,.wyp-anim-process-bar.ui-resizable-e").length && o(
                                 ".wyp-anim-process-bar-delay,.wyp-anim-process-bar").resizable("destroy"), o(".wyp-anim-el-column,.wyp-animate-bar")
-                        .remove(), o(".wyp-anim-metric").empty();
+                                        .remove(), o(".wyp-anim-metric").empty();
                 for (var n = 1; 61 > n; n++) o(".wyp-anim-metric").append(
                         "<div class=\"second\"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><b>" + n + "s</b></div>");
                 for (var s = ["single", "template", "global"], r = 0, l = 0, d, c, u, m, f, g, h, y, w, v, b, x; l < s.length; l++) {
@@ -581,24 +657,24 @@
                                         for (var O = 0; O < d.length; O++) {
                                                 r++, c = d[O].replace(/(\/\*)(.*?)\*\//g, ""), u = /\[msize\=(.*?)\]/g.exec(d[O])[1].trim(), z = Ut(c),
                                                         m = Vt(c), f = "0s", g = "1s", h = "yp_onscreen", /yp(-|_)hover/g.test(z) ? h = "yp_hover" :
-                                                        /yp(-|_)focus/g.test(z) ? h = "yp_focus" : /yp(-|_)click/g.test(z) ? h = "yp_click" :
-                                                        /yp(-|_)onscreen/g.test(z) && (h = "yp_onscreen"), y = "", w = "", v = h.replace("yp_", ""), y =
+                                                                /yp(-|_)focus/g.test(z) ? h = "yp_focus" : /yp(-|_)click/g.test(z) ? h = "yp_click" :
+                                                                        /yp(-|_)onscreen/g.test(z) && (h = "yp_onscreen"), y = "", w = "", v = h.replace("yp_", ""), y =
                                                         "desktop" == u ? qi.all_devices : u, "" !== y && (w = " <span class='wyp-device-responsive'>" +
                                                                 y + "</span><span class='wyp-type-anim-text'>" + yi(s[l]) + "</span>"), b = z.replace(
-                                                                /(\.|\:)(yp(-|_)onscreen|yp(-|_)hover|yp(-|_)click|yp(-|_)focus)/g, ""), x = "", x = 0 <
-                                                        Gi.find(b).length ? yi(bi(b, !0, null)).replace(/\(\d+\)/g, "") : yi(vi(b));
+                                                                        /(\.|\:)(yp(-|_)onscreen|yp(-|_)hover|yp(-|_)click|yp(-|_)focus)/g, ""), x = "", x = 0 <
+                                                                                Gi.find(b).length ? yi(bi(b, !0, null)).replace(/\(\d+\)/g, "") : yi(vi(b));
                                                 var D = p(_, "[selector=" + gi(z) + "][rule=animation-duration][msize=" + u + "]");
                                                 0 < D.length && (g = D[0].replace(/(\/\*(.*?)\*\/|\n)/g, ""), g = Vt(g));
                                                 var A = p(_, "[selector=" + gi(z) + "][rule=animation-delay][msize=" + u + "]");
                                                 0 < A.length && (f = A[0].replace(/(\/\*(.*?)\*\/|\n)/g, ""), f = Vt(f));
                                                 var S = o.trim(g.replace("/[^0-9.]+/g", "").replace(/ms/g, "").replace(/s/g, "")),
                                                         T = o.trim(f.replace("/[^0-9.]+/g", "").replace(/ms/g, "").replace(/s/g, "")); - 1 == m.indexOf(
-                                                        ",") && (S *= 100, T *= 100, 10 > T && (T = 10));
+                                                                ",") && (S *= 100, T *= 100, 10 > T && (T = 10));
                                                 var L = "";
                                                 10 == T && (L = " wyp-delay-zero");
                                                 var B = "<div class='wyp-anim-process-bar-delay" + L +
                                                         "' data-toggle='tooltipAnim' data-placement='top' title='" + qi.delay + " " + parseFloat(f)
-                                                        .toFixed(2) + "s' style='width:" + T +
+                                                                .toFixed(2) + "s' style='width:" + T +
                                                         "px;'></div><div class='wyp-anim-process-bar' data-toggle='tooltipAnim' data-placement='top' title='" +
                                                         qi.duration + ": " + parseFloat(g).toFixed(2) + "s' style='width:" + S +
                                                         "px;'><span class='animate-part-icons wyp-control-trash' data-toggle='tooltipAnim' data-placement='top' title='" +
@@ -611,7 +687,7 @@
                                                                 M = -1 == T.toString().indexOf(",") ? T : o.trim(T.split(",")[I]), J(M) && (M = 0),
                                                                         Z = -1 == g.toString().indexOf(",") ? g : o.trim(g.split(",")[I]), J(Z) && (Z =
                                                                                 "1s"), P = -1 == S.toString().indexOf(",") ? S : o.trim(S.split(",")[
-                                                                        I]), J(P) && (P = 1);
+                                                                                        I]), J(P) && (P = 1);
                                                                 var Y = o.trim(m.split(",")[I].replace(/\s+?!important/g, "").replace(/\;$/g, ""));
                                                                 P *= 100, M *= 100;
                                                                 var H = M - R,
@@ -630,19 +706,19 @@
                                                 }
                                                 var j = "";
                                                 !1 == Ca(b, !0, !1, !1) && (j = " unavailable-animate-bar"), o(".wyp-anim-left-part-column").append(
-                                                                "<div class='wyp-anim-el-column wyp-anim-el-column-" + gi(b) + "" + j +
-                                                                "' data-anim-media-size='" + u + "'><i data-title='" + b + "'></i><span>" + x +
-                                                                "</span> <label>" + v + "</label>" + w + "</div>"), o(".wyp-anim-right-part-column")
-                                                        .append("<div class='wyp-animate-bar" + j + "' id='wyp-animate-bar-" + r +
-                                                                "'><div class='wyp-anim-process-bar-area' data-responsive='" + u + "' data-selector='" +
-                                                                b + "' data-selector-full='" + z + "' data-anim-type='" + s[l] +
-                                                                "'><div class='wyp-anim-process-inner'>" + B +
-                                                                "</div><a class='wyp-anim-add' data-toggle='tooltipAnim' data-placement='right' title='" +
-                                                                qi.add_new_anim + "'></a></div>")
+                                                        "<div class='wyp-anim-el-column wyp-anim-el-column-" + gi(b) + "" + j +
+                                                        "' data-anim-media-size='" + u + "'><i data-title='" + b + "'></i><span>" + x +
+                                                        "</span> <label>" + v + "</label>" + w + "</div>"), o(".wyp-anim-right-part-column")
+                                                                .append("<div class='wyp-animate-bar" + j + "' id='wyp-animate-bar-" + r +
+                                                                        "'><div class='wyp-anim-process-bar-area' data-responsive='" + u + "' data-selector='" +
+                                                                        b + "' data-selector-full='" + z + "' data-anim-type='" + s[l] +
+                                                                        "'><div class='wyp-anim-process-inner'>" + B +
+                                                                        "</div><a class='wyp-anim-add' data-toggle='tooltipAnim' data-placement='right' title='" +
+                                                                        qi.add_new_anim + "'></a></div>")
                                         }
                                 }
                 }
-                o(".wyp-delay-zero").each(function() {
+                o(".wyp-delay-zero").each(function () {
                         var e = o(".wyp-anim-process-inner").offset().left - 5,
                                 t = o(this).next(".wyp-anim-process-bar").offset().left - e;
                         o(this).css("left", t), o(this).next(".wyp-anim-process-bar").addClass("wyp-anim-has-zero-delay")
@@ -652,51 +728,51 @@
                         U = o(".wyp-anim-el-column-" + gi(X) + "[data-anim-media-size='" + V + "']");
                 K(X) && 0 === U.length && C() ? (x = "", x = 0 < Gi.find(X).length ? yi(bi(X, !0, null)).replace(/\(\d+\)/g, "") : yi(vi(X)), w =
                         "desktop" == V ? " <span class='wyp-device-responsive'>" + qi.all_devices + "</span>" :
-                        " <span class='wyp-device-responsive'>" + V + "</span>", o(".wyp-anim-left-part-column").append(
-                                "<div class='wyp-anim-el-column anim-active-row wyp-anim-el-column-" + gi(X) + "' data-anim-media-size='" + V +
-                                "'><i data-title='" + X + "'></i><span>" + x + "</span> <label>onscreen</label>" + w +
-                                "<span class='wyp-type-anim-text'>" + yi(E()) + "</span></div>"), o(".wyp-anim-right-part-column").append(
-                                "<div class='wyp-animate-bar anim-active-row' id='wyp-animate-bar-current'><div class='wyp-anim-process-bar-area' data-responsive='" +
-                                V + "' data-anim-type='" + o(".active-customizing-list").attr("data-value") + "' data-selector='" + X +
-                                "' data-selector-full='" + (X +
-                                        ".yp_onscreen'><div class='wyp-anim-process-inner'></div><a class='wyp-anim-add' data-toggle='tooltipAnim' data-placement='right' title='"
-                                        ) + qi.add_new_anim + "'></a></div>")) : U.addClass("anim-active-row"), o(
-                        ".wyp-anim-process-bar-delay,.wyp-anim-process-bar").resizable({
-                        handles: "e",
-                        minWidth: 10,
-                        start: function() {
-                                o(".wyp-anim-process-bar-delay,.wyp-anim-process-bar").not(this).tooltip("disable").tooltip(
-                                        "hide")
-                        },
-                        resize: function(e, t) {
-                                var a = o(this),
-                                        i = t.size.width,
-                                        n = parseFloat(i / 100).toFixed(2),
-                                        r;
-                                a.hasClass("wyp-anim-process-bar-delay") ? (10 == i && (n = "0"), r = qi.delay + ": " + n, 10 >=
-                                        i ? (a.addClass("wyp-delay-zero"), a.next(".wyp-anim-process-bar").addClass(
-                                                "wyp-anim-has-zero-delay")) : a.hasClass("wyp-delay-zero") && (a
-                                                .removeClass("wyp-delay-zero").css("left", "0"), a.next(
-                                                        ".wyp-anim-process-bar").removeClass("wyp-anim-has-zero-delay"))
-                                        ) : r = qi.duration + ": " + n, o(this).parents(".wyp-animate-bar").find(
-                                        ".wyp-delay-zero").each(function() {
-                                        var e = o(".wyp-anim-process-inner").offset().left - 5,
-                                                t = o(this).next(".wyp-anim-process-bar").offset().left - e;
-                                        o(this).css("left", t)
-                                }), a.attr("data-original-title", r + "s").tooltip("show")
-                        },
-                        stop: function() {
-                                F(), o(this).tooltip("hide"), o(".wyp-anim-process-bar-delay,.wyp-anim-process-bar").tooltip(
-                                        "enable")
-                        }
-                }), o("[data-toggle=\"tooltipAnim\"]").tooltip({
-                        container: ".wyp-animate-manager",
-                        html: !0
-                }), o("[data-toggle='tooltipAnim']").on("show.bs.tooltip", function() {
-                        o("[data-toggle='tooltipAnim']").not(this).tooltip("hide")
-                }), 0 === o(".wyp-animate-bar").length ? (o(".animation-manager-empty").show(), o(".wyp-anim-list-menu").hide()) : o(
-                        ".animation-manager-empty").hide();
-                var q = Math.max.apply(null, o(".wyp-anim-process-inner").map(function() {
+                                " <span class='wyp-device-responsive'>" + V + "</span>", o(".wyp-anim-left-part-column").append(
+                                        "<div class='wyp-anim-el-column anim-active-row wyp-anim-el-column-" + gi(X) + "' data-anim-media-size='" + V +
+                                        "'><i data-title='" + X + "'></i><span>" + x + "</span> <label>onscreen</label>" + w +
+                                        "<span class='wyp-type-anim-text'>" + yi(E()) + "</span></div>"), o(".wyp-anim-right-part-column").append(
+                                                "<div class='wyp-animate-bar anim-active-row' id='wyp-animate-bar-current'><div class='wyp-anim-process-bar-area' data-responsive='" +
+                                                V + "' data-anim-type='" + o(".active-customizing-list").attr("data-value") + "' data-selector='" + X +
+                                                "' data-selector-full='" + (X +
+                                                        ".yp_onscreen'><div class='wyp-anim-process-inner'></div><a class='wyp-anim-add' data-toggle='tooltipAnim' data-placement='right' title='"
+                                                ) + qi.add_new_anim + "'></a></div>")) : U.addClass("anim-active-row"), o(
+                                                        ".wyp-anim-process-bar-delay,.wyp-anim-process-bar").resizable({
+                                                                handles: "e",
+                                                                minWidth: 10,
+                                                                start: function () {
+                                                                        o(".wyp-anim-process-bar-delay,.wyp-anim-process-bar").not(this).tooltip("disable").tooltip(
+                                                                                "hide")
+                                                                },
+                                                                resize: function (e, t) {
+                                                                        var a = o(this),
+                                                                                i = t.size.width,
+                                                                                n = parseFloat(i / 100).toFixed(2),
+                                                                                r;
+                                                                        a.hasClass("wyp-anim-process-bar-delay") ? (10 == i && (n = "0"), r = qi.delay + ": " + n, 10 >=
+                                                                                i ? (a.addClass("wyp-delay-zero"), a.next(".wyp-anim-process-bar").addClass(
+                                                                                        "wyp-anim-has-zero-delay")) : a.hasClass("wyp-delay-zero") && (a
+                                                                                                .removeClass("wyp-delay-zero").css("left", "0"), a.next(
+                                                                                                        ".wyp-anim-process-bar").removeClass("wyp-anim-has-zero-delay"))
+                                                                        ) : r = qi.duration + ": " + n, o(this).parents(".wyp-animate-bar").find(
+                                                                                ".wyp-delay-zero").each(function () {
+                                                                                        var e = o(".wyp-anim-process-inner").offset().left - 5,
+                                                                                                t = o(this).next(".wyp-anim-process-bar").offset().left - e;
+                                                                                        o(this).css("left", t)
+                                                                                }), a.attr("data-original-title", r + "s").tooltip("show")
+                                                                },
+                                                                stop: function () {
+                                                                        F(), o(this).tooltip("hide"), o(".wyp-anim-process-bar-delay,.wyp-anim-process-bar").tooltip(
+                                                                                "enable")
+                                                                }
+                                                        }), o("[data-toggle=\"tooltipAnim\"]").tooltip({
+                                                                container: ".wyp-animate-manager",
+                                                                html: !0
+                                                        }), o("[data-toggle='tooltipAnim']").on("show.bs.tooltip", function () {
+                                                                o("[data-toggle='tooltipAnim']").not(this).tooltip("hide")
+                                                        }), 0 === o(".wyp-animate-bar").length ? (o(".animation-manager-empty").show(), o(".wyp-anim-list-menu").hide()) : o(
+                                                                ".animation-manager-empty").hide();
+                var q = Math.max.apply(null, o(".wyp-anim-process-inner").map(function () {
                         return o(this).outerWidth(!0)
                 }).get());
                 o(".wyp-anim-process-bar-area").width(q + o(window).width()), N()
@@ -708,17 +784,17 @@
                 var t = o("<div id='fake-layer' style='position:fixed;left:0;top:0;width:100%;height:100%;z-index:" + e.index + ";background-color:" + e
                         .background + "'></div>");
                 void 0 !== e.custom_class && t.addClass(e.custom_class), e.container.append(t), tn.addClass("wyp-bg-layer-active"), t.on(
-                        "click mousewheel DOMMouseScroll", o.throttle(function() {
+                        "click mousewheel DOMMouseScroll", o.throttle(function () {
                                 t.remove(), tn.removeClass("wyp-bg-layer-active"), e.callback()
                         }, 64))
         }
 
         function F() {
                 window.ypData["wyp-animate-manager-mode"] = !0;
-                var e = Math.max.apply(null, o(".wyp-anim-process-inner").map(function() {
+                var e = Math.max.apply(null, o(".wyp-anim-process-inner").map(function () {
                         return o(this).outerWidth(!0)
                 }).get());
-                o(".wyp-anim-process-bar-area").width(e + o(window).width()), o(".wyp-animate-bar").each(function() {
+                o(".wyp-anim-process-bar-area").width(e + o(window).width()), o(".wyp-animate-bar").each(function () {
                         var e = o(this).find(".wyp-anim-process-bar-area").attr("data-selector-full"),
                                 t = [],
                                 a = [],
@@ -727,32 +803,32 @@
                                 r = "",
                                 l = o(this).find(".wyp-anim-process-bar-area").attr("data-responsive"),
                                 d = o(this).find(".wyp-anim-process-bar-area").attr("data-anim-type");
-                        o(this).find(".wyp-anim-process-bar,.wyp-anim-process-bar-delay").each(function() {
-                                        var p = o(this).width(),
-                                                c = p / 100;
-                                        if (o(this).hasClass("wyp-anim-process-bar-delay") && 1 == o(this).parent().find(
-                                                        ".wyp-anim-process-bar-delay").length) 10 == p && (c = "0"), tt(e,
+                        o(this).find(".wyp-anim-process-bar,.wyp-anim-process-bar-delay").each(function () {
+                                var p = o(this).width(),
+                                        c = p / 100;
+                                if (o(this).hasClass("wyp-anim-process-bar-delay") && 1 == o(this).parent().find(
+                                        ".wyp-anim-process-bar-delay").length) 10 == p && (c = "0"), tt(e,
                                                 "animation-delay", Math.round(100 * c) / 100 + "s", "", l, d);
-                                        else if (o(this).hasClass("wyp-anim-process-bar") && 1 == o(this).parent().find(
-                                                        ".wyp-anim-process-bar").length) tt(e, "animation-duration", c, "s", l,
+                                else if (o(this).hasClass("wyp-anim-process-bar") && 1 == o(this).parent().find(
+                                        ".wyp-anim-process-bar").length) tt(e, "animation-duration", c, "s", l,
                                                 d), tt(e, "animation-name", o(this).text(), "", l, d), t.push(o(this)
-                                                .text());
-                                        else if ((1 < o(this).parent().find(".wyp-anim-process-bar-delay").length || 1 < o(this)
-                                                        .parent().find(".wyp-anim-process-bar").length) && (o(this).hasClass(
-                                                                "wyp-anim-process-bar-delay") && (r = o(this).offset().left - o(
-                                                                        this).parent(".wyp-anim-process-inner").offset().left,
-                                                                r /= 100, r = Math.round(100 * r) / 100, 10 < o(this).width() ?
+                                                        .text());
+                                else if ((1 < o(this).parent().find(".wyp-anim-process-bar-delay").length || 1 < o(this)
+                                        .parent().find(".wyp-anim-process-bar").length) && (o(this).hasClass(
+                                                "wyp-anim-process-bar-delay") && (r = o(this).offset().left - o(
+                                                        this).parent(".wyp-anim-process-inner").offset().left,
+                                                        r /= 100, r = Math.round(100 * r) / 100, 10 < o(this).width() ?
                                                                 (n = o(this).width() / 100, n = Math.round(100 * n) / 100, a
                                                                         .push(n + r + "s")) : a.push(r + "s")), o(this)
-                                                        .hasClass("wyp-anim-process-bar"))) {
-                                                var u = o(this).width() / 100;
-                                                i.push(u + "s"), t.push(o(this).text())
-                                        }
-                                }), 1 < a.length ? (tt(e, "animation-delay", a.toString(), "", l, d), tt(e, "animation-duration", i
-                                        .toString(), "", l, d), tt(e, "animation-name", t.toString(), "", l, d)) : 0 === t.length &&
+                                                                                .hasClass("wyp-anim-process-bar"))) {
+                                        var u = o(this).width() / 100;
+                                        i.push(u + "s"), t.push(o(this).text())
+                                }
+                        }), 1 < a.length ? (tt(e, "animation-delay", a.toString(), "", l, d), tt(e, "animation-duration", i
+                                .toString(), "", l, d), tt(e, "animation-name", t.toString(), "", l, d)) : 0 === t.length &&
                                 window.ypData["wyp-anim-removing"] && (tt(e, "animation-delay", "disable", "", l, d), tt(e,
-                                                "animation-duration", "disable", "", l, d), tt(e, "animation-name", "disable", "", l,
-                                        d)), Mi()
+                                        "animation-duration", "disable", "", l, d), tt(e, "animation-name", "disable", "", l,
+                                                d)), Mi()
                 }), window.ypData["wyp-animate-manager-mode"] = void 0
         }
 
@@ -761,15 +837,15 @@
                 var t = o("#iframe").get(0).getBoundingClientRect(),
                         a = o(window).height() - t.top,
                         i = "body.wyp-res-mod:not(.wyp-crnt-el-menu) .context-menu-root:not(.dom_contextmenu){margin-left:" + t.left +
-                        "px !important;}.responsive-right-handle{left:" + parseInt(t.right) + "px !important;top:" + t.top + "px !important;height:" +
-                        a + "px !important;}.responsive-left-handle{left:" + (t.left - 14) + "px !important;top:" + t.top + "px !important;height:" +
-                        a + "px !important;}";
+                                "px !important;}.responsive-right-handle{left:" + parseInt(t.right) + "px !important;top:" + t.top + "px !important;height:" +
+                                a + "px !important;}.responsive-left-handle{left:" + (t.left - 14) + "px !important;top:" + t.top + "px !important;height:" +
+                                a + "px !important;}";
                 i += "left" === e ? "body.wyp-res-mod .metric-left-tooltip,body.wyp-res-mod .metric-top-border{transform:translate3d(" + parseInt(t
-                                .left - 2) + "px, 0px, 0px) !important;}" :
+                        .left - 2) + "px, 0px, 0px) !important;}" :
                         "body.wyp-res-mod .metric-left-tooltip,body.wyp-res-mod .metric-top-border{transform:translate3d(" + parseInt(t.right) +
                         "px, 0px, 0px) !important;}", i += 0 === o(".breakpoint-bar [data-breakpoint=" + parseInt(t.width) + "]").length ?
-                        ".responsive-add-breakpoint{left:" + t.right + "px !important;display:block !important;}" :
-                        ".responsive-add-breakpoint{display:none !important;}";
+                                ".responsive-add-breakpoint{left:" + t.right + "px !important;display:block !important;}" :
+                                ".responsive-add-breakpoint{display:none !important;}";
                 var n = tn.find("#responsive-live-style");
                 0 === n.length ? tn.append("<style id='responsive-live-style'>" + i + "</style>") : n.text(i)
         }
@@ -777,19 +853,19 @@
         function X() {
                 o(".breakpoint-bar .breakpoint-item").removeClass("active focus edited");
                 var e, t, i, n, s, r;
-                i = o(".breakpoint-bar .breakpoint-item"), s = o("#iframe").width(), i.each(function() {
-                                e = o(this), t = e.attr("data-breakpoint-data");
-                                var i = p(a(null, !1), "[msize=" + t + "]", !0);
-                                if (e.attr("data-edits", i.length), 0 < i.length && e.addClass("edited"), nn.matchMedia(t).matches) {
-                                        n = parseInt(e.css("width"));
-                                        var l = o(".responsive-size-text");
-                                        s <= n && (o(".breakpoint-bar .breakpoint-item.focus").removeClass("focus"), e.addClass("focus"), l
-                                                .find(".device-size").text(e.attr("data-breakpoint")))
-                                } else if (parseFloat(o(".breakpoint-bar .breakpoint-item.focus").attr("data-breakpoint")) !== s && (r = e.attr(
-                                                "data-breakpoint"), 1 == Math.abs(r - s))) return Ja(e), !1
-                        }), o(".breakpoint-bar .breakpoint-item.focus").nextAll(".breakpoint-item").addClass("active"), 0 === o(
-                                ".breakpoint-bar .breakpoint-item.focus").length && o(".breakpoint-bar .breakpoint-item").addClass("active"),
-                        setTimeout(function() {
+                i = o(".breakpoint-bar .breakpoint-item"), s = o("#iframe").width(), i.each(function () {
+                        e = o(this), t = e.attr("data-breakpoint-data");
+                        var i = p(a(null, !1), "[msize=" + t + "]", !0);
+                        if (e.attr("data-edits", i.length), 0 < i.length && e.addClass("edited"), nn.matchMedia(t).matches) {
+                                n = parseInt(e.css("width"));
+                                var l = o(".responsive-size-text");
+                                s <= n && (o(".breakpoint-bar .breakpoint-item.focus").removeClass("focus"), e.addClass("focus"), l
+                                        .find(".device-size").text(e.attr("data-breakpoint")))
+                        } else if (parseFloat(o(".breakpoint-bar .breakpoint-item.focus").attr("data-breakpoint")) !== s && (r = e.attr(
+                                "data-breakpoint"), 1 == Math.abs(r - s))) return Ja(e), !1
+                }), o(".breakpoint-bar .breakpoint-item.focus").nextAll(".breakpoint-item").addClass("active"), 0 === o(
+                        ".breakpoint-bar .breakpoint-item.focus").length && o(".breakpoint-bar .breakpoint-item").addClass("active"),
+                        setTimeout(function () {
                                 ye()
                         }, window.Yellow2Delay)
         }
@@ -797,8 +873,8 @@
         function V(e) {
                 0 === Gi.find("#wyp-live-css-data").length && St().after("<style id='wyp-live-css-data'></style>"), e = Ne(e), zi(e), window.ypData[
                         "wyp-need-to-process"] = !0, Gi.find("#wyp-live-css-data").text(e), St().empty(), Gi.find(".wyp-live-css").remove(), o(
-                        ".wyp-save-btn").text(qi.save).removeClass("wyp-disabled").addClass("waiting-for-save"), St().addClass(
-                        "wyp-data-updated"), o(".active-customizing-list").addClass("customizing-type-updated");
+                                ".wyp-save-btn").text(qi.save).removeClass("wyp-disabled").addClass("waiting-for-save"), St().addClass(
+                                        "wyp-data-updated"), o(".active-customizing-list").addClass("customizing-type-updated"), syncCspDocStyles(an);
                 if (typeof window.__llimphiSchedulePersist === "function") {
                         window.__llimphiSchedulePersist();
                 }
@@ -818,7 +894,7 @@
                 n.commands.exec("undo", n);
                 var e = n.getValue();
                 V(e), $(), A() && he(!0), we(), window.ypData["vsl-css-vi-active"] && (Yt(), Zt()), 0 < o(".mo-i.active").length && Qa(), n.getSession()
-                        .removeMarker(window.typeHereMarker), setTimeout(function() {
+                        .removeMarker(window.typeHereMarker), setTimeout(function () {
                                 o.throttle(Be(), 32)
                         }, 10), Ze()
         }
@@ -837,7 +913,7 @@
                 n.commands.exec("redo", n);
                 var e = n.getValue();
                 V(e), $(), A() && he(!0), we(), window.ypData["vsl-css-vi-active"] && (Yt(), Zt()), 0 < o(".mo-i.active").length && Qa(), setTimeout(
-                        function() {
+                        function () {
                                 o.throttle(Be(), 32)
                         }, 10), Ze()
         }
@@ -865,20 +941,20 @@
                 var i = Ca(xi(e, !0, !0, !1, !1), !0, !1, !1);
                 if (!1 == i) return !1;
                 window.ypOption.show_css_selector || (e = Da(e)), null !== t && t.hasClass("wyp-selected") || (null === t ? void 0 === window.ypData[
-                                "wyp-will-selected"] ? i.filter(":visible").first().trigger("fakeOver").trigger("fakeClick") : (window.ypData[
-                                        "wyp-will-selected"].trigger("fakeOver").trigger("fakeClick"), window.ypData["wyp-will-selected"] =
+                        "wyp-will-selected"] ? i.filter(":visible").first().trigger("fakeOver").trigger("fakeClick") : (window.ypData[
+                                "wyp-will-selected"].trigger("fakeOver").trigger("fakeClick"), window.ypData["wyp-will-selected"] =
                                 void 0) : t.trigger("fakeOver").trigger("fakeClick")), 1 < i.length && Gi.find(xi(e, !0, !0, !0, !0)).not(
-                                ".wyp-selected,.wyp-multiple-selected").addClass("wyp-selected-others"), i.hasClass("wyp-selected") || (1 === i.length ?
-                                (i.addClass("wyp-selected"), window.ypData.get_selected_element = i) : 1 < i.length && (i.first().addClass(
-                                        "wyp-selected"), window.ypData.get_selected_element = i.first())), Qi.addClass("wyp-con-slcd"), window.ypData
-                        .is_content_selected = !0, tn.hasClass("wyp-nvgtn-act") && Ba(), Ji.addClass("wyp-imp-chk"), window.orginalHeight = parseFloat(
-                                da("height", i).replace(/px/g, "")), window.orginalWidth = parseFloat(da("width", i).replace(/px/g, ""));
+                                        ".wyp-selected,.wyp-multiple-selected").addClass("wyp-selected-others"), i.hasClass("wyp-selected") || (1 === i.length ?
+                                                (i.addClass("wyp-selected"), window.ypData.get_selected_element = i) : 1 < i.length && (i.first().addClass(
+                                                        "wyp-selected"), window.ypData.get_selected_element = i.first())), Qi.addClass("wyp-con-slcd"), window.ypData
+                                                                .is_content_selected = !0, tn.hasClass("wyp-nvgtn-act") && Ba(), Ji.addClass("wyp-imp-chk"), window.orginalHeight = parseFloat(
+                                                                        da("height", i).replace(/px/g, "")), window.orginalWidth = parseFloat(da("width", i).replace(/px/g, ""));
                 var n = da("margin-left", i),
                         s = i.offset().left,
                         r = i.attr("style");
                 i.css("margin-left", "2px"), "right" == da("float", i) || s == i.offset().left ? Ji.addClass("wyp-element-float") : Ji.removeClass(
-                                "wyp-element-float"), void 0 === r ? i.removeAttr("style") : -1 == r.indexOf("margin-left") ? i.css("margin-left", "") :
-                        i.css("margin-left", n);
+                        "wyp-element-float"), void 0 === r ? i.removeAttr("style") : -1 == r.indexOf("margin-left") ? i.css("margin-left", "") :
+                                i.css("margin-left", n);
                 var l = i.prop("tagName").toLowerCase();
                 "ul" == l || "ol" == l || "li" == l ? tn.addClass("wyp-element-list") : tn.removeClass("wyp-element-list");
                 var d = sn.general.find(".wyp-selected-tooltip"),
@@ -886,25 +962,25 @@
                 J(p) && (p = bi(e, !0, i)), sn.general.get(0).style.setProperty("--tooltip-selector", "\"" + e + "\""), sn.general.get(0).style
                         .setProperty("--tooltip-title", "\"" + p + "\""), C() ? o("#wyp-crnt-el").text(p) : o("#wyp-crnt-el").text(qi.no_el_selected),
                         Ji.removeClass("wyp-imp-chk"), /:/g.test(e) && (/:hover/g.test(e) ? (Ji.addClass("yp-selector-hover"), tn.attr(
-                                        "data-wyp-selector", ":hover"), e = e.replace(/:hover/g, "")) : /:focus/g.test(e) ? (Ji.addClass(
+                                "data-wyp-selector", ":hover"), e = e.replace(/:hover/g, "")) : /:focus/g.test(e) ? (Ji.addClass(
                                         "yp-selector-focus"), tn.attr("data-wyp-selector", ":focus"), e = e.replace(/:focus/g, "")) : /:visited/g.test(
-                                        e) ? (Ji.addClass("yp-selector-visited"), tn.attr("data-wyp-selector", ":visited"), e = e.replace(/:visited/g,
-                                        "")) : /:link/g.test(e) ? (Ji.addClass("yp-selector-link"), tn.attr("data-wyp-selector", ":link"), e = e
-                                        .replace(/:link/g, "")) : /:active/g.test(e) ? (Ji.addClass("yp-selector-active"), tn.attr("data-wyp-selector",
-                                        ":active"), e = e.replace(/:active/g, "")) : /:checked/g.test(e) ? (Ji.addClass("yp-selector-checked"), tn.attr(
-                                        "data-wyp-selector", ":checked"), e = e.replace(/:checked/g, "")) : /:disabled/g.test(e) ? (Ji.addClass(
-                                        "yp-selector-disabled"), tn.attr("data-wyp-selector", ":disabled"), e = e.replace(/:disabled/g, "")) :
+                                                e) ? (Ji.addClass("yp-selector-visited"), tn.attr("data-wyp-selector", ":visited"), e = e.replace(/:visited/g,
+                                                        "")) : /:link/g.test(e) ? (Ji.addClass("yp-selector-link"), tn.attr("data-wyp-selector", ":link"), e = e
+                                                                .replace(/:link/g, "")) : /:active/g.test(e) ? (Ji.addClass("yp-selector-active"), tn.attr("data-wyp-selector",
+                                                                        ":active"), e = e.replace(/:active/g, "")) : /:checked/g.test(e) ? (Ji.addClass("yp-selector-checked"), tn.attr(
+                                                                                "data-wyp-selector", ":checked"), e = e.replace(/:checked/g, "")) : /:disabled/g.test(e) ? (Ji.addClass(
+                                                                                        "yp-selector-disabled"), tn.attr("data-wyp-selector", ":disabled"), e = e.replace(/:disabled/g, "")) :
                                 /:enabled/g.test(e) ? (Ji.addClass("yp-selector-enabled"), tn.attr("data-wyp-selector", ":enabled"), e = e.replace(
                                         /:enabled/g, "")) : /:invalid/g.test(e) ? (Ji.addClass("yp-selector-invalid"), tn.attr("data-wyp-selector",
-                                        ":invalid"), e = e.replace(/:invalid/g, "")) : /:valid/g.test(e) && (Ji.addClass("yp-selector-valid"), tn.attr(
-                                        "data-wyp-selector", ":valid"), e = e.replace(/:valid/g, ""))), window.setSelector = e, L(e), window.ypData[
-                                "wyp-css-ed-act"] && _e(), window.ypData["vsl-css-vi-active"] && Zt(), !1 == window.targetIsParentTree && setTimeout(
-                                function() {
-                                        Ae()
-                                }, 96), T() && H(), setTimeout(function() {
-                                sa()
-                        }, 64), o.throttle(Be(), 32), "block" == o(".advanced-info-box").css("display") && M("element"), window.setSelector = !1, window
-                        .mouseoverTrigger = !1, Di(), Ze()
+                                                ":invalid"), e = e.replace(/:invalid/g, "")) : /:valid/g.test(e) && (Ji.addClass("yp-selector-valid"), tn.attr(
+                                                        "data-wyp-selector", ":valid"), e = e.replace(/:valid/g, ""))), window.setSelector = e, L(e), window.ypData[
+                                                        "wyp-css-ed-act"] && _e(), window.ypData["vsl-css-vi-active"] && Zt(), !1 == window.targetIsParentTree && setTimeout(
+                                                                function () {
+                                                                        Ae()
+                                                                }, 96), T() && H(), setTimeout(function () {
+                                                                        sa()
+                                                                }, 64), o.throttle(Be(), 32), "block" == o(".advanced-info-box").css("display") && M("element"), window.setSelector = !1, window
+                                                                        .mouseoverTrigger = !1, Di(), Ze()
         }
 
         function ee() {
@@ -917,7 +993,7 @@
                         n = "",
                         s;
                 for (s = 1; s < a; s++) n = n + o(".scenes .scene-" + s + " input").val() + "% {", Gi.find("#wyp-anim-scenes").find(".style-scene-" + s)
-                        .each(function() {
+                        .each(function () {
                                 n = n + o(this).text().match(/\{(.*?)\}/g).toString().replace("{", "").replace("}", "") + ";"
                         }), n += "}";
                 var r = n.replace(/\}/g, "}YKSYXA"),
@@ -937,7 +1013,7 @@
                                                 if ("top" == d[w] && "auto" == C && (C = "0px"), "left" == d[w] && "auto" == C && (C = "0px"),
                                                         "width" == d[w] && "auto" == C && (C = b.width()), "height" == d[w] && "auto" == C && (C = b
                                                                 .height()), "opacity" == d[w] && "auto" == C && (C = "1"), "right" != d[w] && "auto" !=
-                                                        C && "bottom" != d[w] && "auto" != C) {
+                                                                C && "bottom" != d[w] && "auto" != C) {
                                                         var z = d[w] + ":" + C + ";";
                                                         y = y.toString().replace(/\}$/, "") + z + "}", n = n.replace("0% {", "0% {" + z), p += z
                                                 }
@@ -963,12 +1039,12 @@
                                                 L = o.trim(L).replace(/\s+?!important/g, "").replace(/\;$/g, "");
                                                 var B = S.indexOf(E); - 1 != B && (S.splice(B, 1), T.splice(B, 1)), S.push(E), T.push(L)
                                         } for (var M = "{" + m, Z = 0; Z < S.length; Z++) {
-                                        var P = S[Z],
-                                                R = T[Z];
-                                        g = 0, null !== M.match("{" + P + ":") && (g = parseInt(M.match("{" + P + ":").length)), null !== M.match(";" +
-                                                P + ":") && (g = h + parseInt(M.match(";" + P + ":").length)), 1 > g && (M = "{" + P + ":" + R +
-                                                ";" + M.replace("{", ""))
-                                }
+                                                var P = S[Z],
+                                                        R = T[Z];
+                                                g = 0, null !== M.match("{" + P + ":") && (g = parseInt(M.match("{" + P + ":").length)), null !== M.match(";" +
+                                                        P + ":") && (g = h + parseInt(M.match(";" + P + ":").length)), 1 > g && (M = "{" + P + ":" + R +
+                                                                ";" + M.replace("{", ""))
+                                        }
                                 var I = o.trim(A[s]).split("{")[0] + "{" + m.replace("{", "") + "}",
                                         Y = o.trim(A[s]).split("{")[0] + "{" + M.replace("{", "") + "}";
                                 n = n.replace(I, Y)
@@ -980,35 +1056,35 @@
                         .is_animate_creator = !1, Qi.removeAttr("data-anim-scene");
                 var t = o.trim(tn.attr("class").replace(/wyp-scene-[0-9]/g, ""));
                 tn.attr("class", t), t = o.trim(Ji.attr("class").replace(/wyp-scene-[0-9]/g, "")), Ji.attr("class", t), Gi.find(
-                                "#wyp-anim-scenes #scene-1,#wyp-anim-scenes #scene-2,#wyp-anim-scenes #scene-3,#wyp-anim-scenes #scene-4,#wyp-anim-scenes #scene-5,#wyp-anim-scenes #scene-6"
-                                ).empty(), we(), o(".anim-bar .scenes .scene:not(.scene-1):not(.scene-2):not(.scene-add)").each(function() {
-                                o(this).remove()
-                        }), Gi.find("#animate-test-drive").empty(), o(".scene-add").show(), e && "disable" != window.animGeneratorOldAnim && "" !=
-                        window.animGeneratorOldAnim && "none" != window.animGeneratorOldAnim && (tt(null, "animation-name", window.animGeneratorOldAnim,
-                                        ""), tt(null, "animation-duration", window.animGeneratorOldAnimDuration, window.animGeneratorOldAnimDurationF),
-                                tt(null, "animation-delay", window.animGeneratorOldAnimDelay, window.animGeneratorOldAnimDelayF), tt(null,
-                                        "animation-fill-mode", window.animGeneratorOldAnimFillMode, "")), o.throttle(Be(), 32), Ze()
+                        "#wyp-anim-scenes #scene-1,#wyp-anim-scenes #scene-2,#wyp-anim-scenes #scene-3,#wyp-anim-scenes #scene-4,#wyp-anim-scenes #scene-5,#wyp-anim-scenes #scene-6"
+                ).empty(), we(), o(".anim-bar .scenes .scene:not(.scene-1):not(.scene-2):not(.scene-add)").each(function () {
+                        o(this).remove()
+                }), Gi.find("#animate-test-drive").empty(), o(".scene-add").show(), e && "disable" != window.animGeneratorOldAnim && "" !=
+                window.animGeneratorOldAnim && "none" != window.animGeneratorOldAnim && (tt(null, "animation-name", window.animGeneratorOldAnim,
+                        ""), tt(null, "animation-duration", window.animGeneratorOldAnimDuration, window.animGeneratorOldAnimDurationF),
+                        tt(null, "animation-delay", window.animGeneratorOldAnimDelay, window.animGeneratorOldAnimDelayF), tt(null,
+                                "animation-fill-mode", window.animGeneratorOldAnimFillMode, "")), o.throttle(Be(), 32), Ze()
         }
 
         function ie(e) {
                 var t = o("#" + e + "-group"),
                         a = t.parents(".wyp-t-cont");
                 o(".wyp-t-cont").hide(), o(".ed-pnl-list > li").removeClass("active"), a.prev("h3").trigger("click"), a.parent("li").show(), t.addClass(
-                        "focus-option"), setTimeout(function() {
-                        t.removeClass("focus-option")
-                }, 1600), o.throttle(Be(), 32)
+                        "focus-option"), setTimeout(function () {
+                                t.removeClass("focus-option")
+                        }, 1600), o.throttle(Be(), 32)
         }
 
         function ne(e) {
                 null == e && (e = o("#wyp-background-image").val()), 0 < o(".wyp-background-image-show").length && o(".wyp-background-image-show").attr(
-                                "src") == e && o(".wyp-background-image-show").show(), o(".wyp-background-image-show").remove(), e = e.replace(/"/g, "")
-                        .replace(/'/g, "").replace(/url\(/g, "").replace(/\)/g, ""), -1 == e.indexOf("llimphi") && (-1 != e.indexOf("//") || -1 !=
-                                e.indexOf("data:")) && o("#background-image-group .op-c").append("<img src='" + e +
-                                "' class='wyp-background-image-show' />")
+                        "src") == e && o(".wyp-background-image-show").show(), o(".wyp-background-image-show").remove(), e = e.replace(/"/g, "")
+                                .replace(/'/g, "").replace(/url\(/g, "").replace(/\)/g, ""), -1 == e.indexOf("llimphi") && (-1 != e.indexOf("//") || -1 !=
+                                        e.indexOf("data:")) && o("#background-image-group .op-c").append("<img src='" + e +
+                                                "' class='wyp-background-image-show' />")
         }
 
         function se() {
-                setTimeout(function() {
+                setTimeout(function () {
                         var e = 0;
                         if (0 < o(".wyp-bg-ast.active").length) {
                                 var t = o(".wyp-bg-ast.active").index();
@@ -1019,7 +1095,7 @@
         }
 
         function oe() {
-                o(".wyp-background-asts .wyp-bg-ast:in-viewport").each(function() {
+                o(".wyp-background-asts .wyp-bg-ast:in-viewport").each(function () {
                         o(this).css("backgroundImage", "url(" + pluginurl + "assets/" + o(this).data("url") + ")")
                 })
         }
@@ -1030,96 +1106,96 @@
                         i = 0,
                         n = 0,
                         s, r, l;
-                Gi.find(".wyp-data-updated").each(function() {
+                Gi.find(".wyp-data-updated").each(function () {
                         i++, s = o(this).attr("data-source-mode"), r = Tt(s), r = r.replace(/\/\*\s+\[/g, "YPOGRP"), r = r.replace(
                                 /\]\s+\*\//g, "YPEGRP"), l = Et(!0, s, !1, !0), "home" == e && "single" == s && (s = "template",
-                                t = e), ("login" == e || "lostpassword" == e || "register" == e) && "single" == s && (s =
-                                "template", t = e), a += l, "single" == s ? o.post(ajaxurl, {
-                                action: "wyp_ajax_save",
-                                wyp_page_id: e,
-                                wyp_data: l,
-                                wyp_editor_data: r,
-                                _wpnonce: window.wyp_editor_nonce
-                        }).done(function(e) {
-                                "nonce_error" == e || "authorized_error" == e || "json_error" == e ? (o(".wyp-save-btn")
-                                        .text(qi.save).removeClass("wyp-disabled").addClass("waiting-for-save"),
-                                        clearInterval(window.savingChecker), window.saveFromEditor = !1,
-                                        "nonce_error" == e ? k({
-                                                title: qi.save_error,
-                                                text: qi.save_error_nonce_msg
-                                        }) : "authorized_error" == e ? k({
-                                                title: qi.save_error,
-                                                text: qi.save_error_authorized_msg
-                                        }) : "json_error" == e && k({
-                                                title: qi.save_error,
-                                                text: qi.save_error_json_msg
-                                        })) : n++
-                        }).fail(function() {
-                                o(".wyp-save-btn").text(qi.save).removeClass("wyp-disabled").addClass(
-                                                "waiting-for-save"), clearInterval(window.savingChecker), window
-                                        .saveFromEditor = !1, k({
-                                                title: qi.save_error,
-                                                text: qi.save_error_msg
-                                        })
-                        }) : "template" == s ? o.post(ajaxurl, {
-                                action: "wyp_ajax_save",
-                                wyp_page_type: t,
-                                wyp_data: l,
-                                wyp_editor_data: r,
-                                _wpnonce: window.wyp_editor_nonce
-                        }).done(function(e) {
-                                "nonce_error" == e || "authorized_error" == e || "json_error" == e ? (o(".wyp-save-btn")
-                                        .text(qi.save).removeClass("wyp-disabled").addClass("waiting-for-save"),
-                                        clearInterval(window.savingChecker), window.saveFromEditor = !1,
-                                        "nonce_error" == e ? k({
-                                                title: qi.save_error,
-                                                text: qi.save_error_nonce_msg
-                                        }) : "authorized_error" == e ? k({
-                                                title: qi.save_error,
-                                                text: qi.save_error_authorized_msg
-                                        }) : "json_error" == e && k({
-                                                title: qi.save_error,
-                                                text: qi.save_error_json_msg
-                                        })) : n++
-                        }).fail(function() {
-                                o(".wyp-save-btn").text(qi.save).removeClass("wyp-disabled").addClass(
-                                                "waiting-for-save"), clearInterval(window.savingChecker), window
-                                        .saveFromEditor = !1, k({
-                                                title: qi.save_error,
-                                                text: qi.save_error_msg
-                                        })
-                        }) : o.post(ajaxurl, {
-                                action: "wyp_ajax_save",
-                                wyp_data: l,
-                                wyp_editor_data: r,
-                                _wpnonce: window.wyp_editor_nonce
-                        }).done(function(e) {
-                                "nonce_error" == e || "authorized_error" == e || "json_error" == e ? (o(".wyp-save-btn")
-                                        .text(qi.save).removeClass("wyp-disabled").addClass("waiting-for-save"),
-                                        clearInterval(window.savingChecker), window.saveFromEditor = !1,
-                                        "nonce_error" == e ? k({
-                                                title: qi.save_error,
-                                                text: qi.save_error_nonce_msg
-                                        }) : "authorized_error" == e ? k({
-                                                title: qi.save_error,
-                                                text: qi.save_error_authorized_msg
-                                        }) : "json_error" == e && k({
-                                                title: qi.save_error,
-                                                text: qi.save_error_json_msg
-                                        })) : n++
-                        }).fail(function() {
-                                o(".wyp-save-btn").text(qi.save).removeClass("wyp-disabled").addClass(
-                                                "waiting-for-save"), clearInterval(window.savingChecker), window
-                                        .saveFromEditor = !1, k({
-                                                title: qi.save_error,
-                                                text: qi.save_error_msg
-                                        })
-                        })
+                                        t = e), ("login" == e || "lostpassword" == e || "register" == e) && "single" == s && (s =
+                                                "template", t = e), a += l, "single" == s ? o.post(ajaxurl, {
+                                                        action: "wyp_ajax_save",
+                                                        wyp_page_id: e,
+                                                        wyp_data: l,
+                                                        wyp_editor_data: r,
+                                                        _wpnonce: window.wyp_editor_nonce
+                                                }).done(function (e) {
+                                                        "nonce_error" == e || "authorized_error" == e || "json_error" == e ? (o(".wyp-save-btn")
+                                                                .text(qi.save).removeClass("wyp-disabled").addClass("waiting-for-save"),
+                                                                clearInterval(window.savingChecker), window.saveFromEditor = !1,
+                                                                "nonce_error" == e ? k({
+                                                                        title: qi.save_error,
+                                                                        text: qi.save_error_nonce_msg
+                                                                }) : "authorized_error" == e ? k({
+                                                                        title: qi.save_error,
+                                                                        text: qi.save_error_authorized_msg
+                                                                }) : "json_error" == e && k({
+                                                                        title: qi.save_error,
+                                                                        text: qi.save_error_json_msg
+                                                                })) : n++
+                                                }).fail(function () {
+                                                        o(".wyp-save-btn").text(qi.save).removeClass("wyp-disabled").addClass(
+                                                                "waiting-for-save"), clearInterval(window.savingChecker), window
+                                                                        .saveFromEditor = !1, k({
+                                                                                title: qi.save_error,
+                                                                                text: qi.save_error_msg
+                                                                        })
+                                                }) : "template" == s ? o.post(ajaxurl, {
+                                                        action: "wyp_ajax_save",
+                                                        wyp_page_type: t,
+                                                        wyp_data: l,
+                                                        wyp_editor_data: r,
+                                                        _wpnonce: window.wyp_editor_nonce
+                                                }).done(function (e) {
+                                                        "nonce_error" == e || "authorized_error" == e || "json_error" == e ? (o(".wyp-save-btn")
+                                                                .text(qi.save).removeClass("wyp-disabled").addClass("waiting-for-save"),
+                                                                clearInterval(window.savingChecker), window.saveFromEditor = !1,
+                                                                "nonce_error" == e ? k({
+                                                                        title: qi.save_error,
+                                                                        text: qi.save_error_nonce_msg
+                                                                }) : "authorized_error" == e ? k({
+                                                                        title: qi.save_error,
+                                                                        text: qi.save_error_authorized_msg
+                                                                }) : "json_error" == e && k({
+                                                                        title: qi.save_error,
+                                                                        text: qi.save_error_json_msg
+                                                                })) : n++
+                                                }).fail(function () {
+                                                        o(".wyp-save-btn").text(qi.save).removeClass("wyp-disabled").addClass(
+                                                                "waiting-for-save"), clearInterval(window.savingChecker), window
+                                                                        .saveFromEditor = !1, k({
+                                                                                title: qi.save_error,
+                                                                                text: qi.save_error_msg
+                                                                        })
+                                                }) : o.post(ajaxurl, {
+                                                        action: "wyp_ajax_save",
+                                                        wyp_data: l,
+                                                        wyp_editor_data: r,
+                                                        _wpnonce: window.wyp_editor_nonce
+                                                }).done(function (e) {
+                                                        "nonce_error" == e || "authorized_error" == e || "json_error" == e ? (o(".wyp-save-btn")
+                                                                .text(qi.save).removeClass("wyp-disabled").addClass("waiting-for-save"),
+                                                                clearInterval(window.savingChecker), window.saveFromEditor = !1,
+                                                                "nonce_error" == e ? k({
+                                                                        title: qi.save_error,
+                                                                        text: qi.save_error_nonce_msg
+                                                                }) : "authorized_error" == e ? k({
+                                                                        title: qi.save_error,
+                                                                        text: qi.save_error_authorized_msg
+                                                                }) : "json_error" == e && k({
+                                                                        title: qi.save_error,
+                                                                        text: qi.save_error_json_msg
+                                                                })) : n++
+                                                }).fail(function () {
+                                                        o(".wyp-save-btn").text(qi.save).removeClass("wyp-disabled").addClass(
+                                                                "waiting-for-save"), clearInterval(window.savingChecker), window
+                                                                        .saveFromEditor = !1, k({
+                                                                                title: qi.save_error,
+                                                                                text: qi.save_error_msg
+                                                                        })
+                                                })
                 }), o.post(ajaxurl, {
                         action: "wyp_preview_data_save",
                         wyp_data: a,
                         _wpnonce: window.wyp_editor_nonce
-                }).done(function(e) {
+                }).done(function (e) {
                         "nonce_error" == e || "authorized_error" == e || "json_error" == e ? (o(".wyp-save-btn").text(qi.save)
                                 .removeClass("wyp-disabled").addClass("waiting-for-save"), clearInterval(window.savingChecker),
                                 window.saveFromEditor = !1, "nonce_error" == e ? k({
@@ -1132,17 +1208,17 @@
                                         title: qi.save_error,
                                         text: qi.save_error_json_msg
                                 })) : n++
-                }).fail(function() {
+                }).fail(function () {
                         o(".wyp-save-btn").text(qi.save).removeClass("wyp-disabled").addClass("waiting-for-save"), clearInterval(window
                                 .savingChecker), window.saveFromEditor = !1, k({
-                                title: qi.save_error,
-                                text: qi.save_error_msg
-                        })
+                                        title: qi.save_error,
+                                        text: qi.save_error_msg
+                                })
                 }), o.post(ajaxurl, {
                         action: "wyp_save_comments_option",
                         wyp_selector_comments: JSON.stringify(window.selectorComments),
                         _wpnonce: window.wyp_editor_nonce
-                }).done(function(e) {
+                }).done(function (e) {
                         "nonce_error" == e || "authorized_error" == e || "json_error" == e ? (o(".wyp-save-btn").text(qi.save)
                                 .removeClass("wyp-disabled").addClass("waiting-for-save"), clearInterval(window.savingChecker),
                                 window.saveFromEditor = !1, "nonce_error" == e ? k({
@@ -1155,20 +1231,20 @@
                                         title: qi.save_error,
                                         text: qi.save_error_json_msg
                                 })) : n++
-                }).fail(function() {
+                }).fail(function () {
                         o(".wyp-save-btn").text(qi.save).removeClass("wyp-disabled").addClass("waiting-for-save"), clearInterval(window
                                 .savingChecker), window.saveFromEditor = !1, k({
-                                title: qi.save_error,
-                                text: qi.save_error_msg
-                        })
-                }), window.savingChecker = setInterval(function() {
+                                        title: qi.save_error,
+                                        text: qi.save_error_msg
+                                })
+                }), window.savingChecker = setInterval(function () {
                         n == i + 2 && (o(".wyp-save-btn").text(qi.saved).addClass("wyp-disabled").removeClass("waiting-for-save"),
                                 clearInterval(window.savingChecker), window.saveFromEditor = !1, Gi.find(".wyp-data-updated")
-                                .removeClass("wyp-data-updated"), o(".customizing-type-updated").removeClass(
-                                        "customizing-type-updated"), o.post(ajaxurl, {
-                                        action: "wyp_ajax_update_css",
-                                        _wpnonce: window.wyp_editor_nonce
-                                }), "none" == o("#wyp-customizing-type-frame").css("display") && Qe(!0))
+                                        .removeClass("wyp-data-updated"), o(".customizing-type-updated").removeClass(
+                                                "customizing-type-updated"), o.post(ajaxurl, {
+                                                        action: "wyp_ajax_update_css",
+                                                        _wpnonce: window.wyp_editor_nonce
+                                                }), "none" == o("#wyp-customizing-type-frame").css("display") && Qe(!0))
                 }, 200)
         }
 
@@ -1176,7 +1252,7 @@
                 var n = e.add(e.parents()),
                         s = !0,
                         r, l;
-                return n.each(function() {
+                return n.each(function () {
                         if (l = o(this), r = null, !1 === l.hasClass("wyp-animating")) {
                                 if (r = l.css("animationFillMode"), "forwards" == r || "both" == r) {
                                         if (s = de(l, t, a, i, r), !0 === s) return !1;
@@ -1197,8 +1273,8 @@
                 var t = Gi.height(),
                         a = o("#iframe").height();
                 0 < o(".wyp-panel-hide:visible").length ? o(".wyp-panel-show").css("top", o(".wyp-panel-hide").offset().top) : o(".wyp-panel-show").css(
-                                "top", "50vh"), t > a ? o(".wyp-panel-show").css("right", ei() + "px") : o(".wyp-panel-show").css("right", "0px"), !
-                        0 === e ? tn.removeClass("wyp-clean-look wyp-cln-lo-manual") : tn.toggleClass("wyp-cln-lo-manual"), N(), Ze()
+                        "top", "50vh"), t > a ? o(".wyp-panel-show").css("right", ei() + "px") : o(".wyp-panel-show").css("right", "0px"), !
+                                0 === e ? tn.removeClass("wyp-clean-look wyp-cln-lo-manual") : tn.toggleClass("wyp-cln-lo-manual"), N(), Ze()
         }
 
         function ce(e) {
@@ -1246,11 +1322,11 @@
                         ],
                         b, x, _, C, z;
                 !0 == /^[a-z-A-Z0-9_-]+\.$/g.test(m) && (d = m.split(".")[0], l.push(d + "[class]")), !0 == /^[a-z-A-Z0-9_-]+#$/g.test(m) && (d = m
-                                .split("#")[0], l.push(d + "[id]")), !0 == /^[a-z-A-Z0-9_-]+\.[a-z-A-Z0-9_-]+$/g.test(m) && (d = m.split(".")[0], p = m
+                        .split("#")[0], l.push(d + "[id]")), !0 == /^[a-z-A-Z0-9_-]+\.[a-z-A-Z0-9_-]+$/g.test(m) && (d = m.split(".")[0], p = m
                                 .split(".")[1], l.push(d + "[class*='" + p + "']")), !0 == /^[a-z-A-Z0-9_-]+#[a-z-A-Z0-9_-]+$/g.test(m) && (d = m.split(
-                                "#")[0], p = m.split("#")[1], l.push(d + "[id^='" + p + "']")), !0 == /^\#$/g.test(m) && l.push("[id]"), !0 == /^\.$/g
-                        .test(m) && l.push("[class]"), !0 == /^\.[a-z-A-Z0-9_-]+$/g.test(m) && (p = m.split(".")[1], l.push("[class*='" + p + "']")), !
-                        0 == /^\#[a-z-A-Z0-9_-]+$/g.test(m) && (p = m.split("#")[1], l.push("[id^='" + p + "']")), !0 == /^[a-z-A-Z0-9_-]+$/g.test(m) &&
+                                        "#")[0], p = m.split("#")[1], l.push(d + "[id^='" + p + "']")), !0 == /^\#$/g.test(m) && l.push("[id]"), !0 == /^\.$/g
+                                                .test(m) && l.push("[class]"), !0 == /^\.[a-z-A-Z0-9_-]+$/g.test(m) && (p = m.split(".")[1], l.push("[class*='" + p + "']")), !
+                                                0 == /^\#[a-z-A-Z0-9_-]+$/g.test(m) && (p = m.split("#")[1], l.push("[id^='" + p + "']")), !0 == /^[a-z-A-Z0-9_-]+$/g.test(m) &&
                         l.push("[tag*='" + m + "']"), " " == m && l.push("[tag]"), !0 == /^[a-z-A-Z0-9_-]+$/g.test(m) && l.push("[id^='" + m + "']"), !
                         0 == /^[a-z-A-Z0-9_-]+$/g.test(m) && l.push("[class*='" + m + "']");
                 for (var O = 0, D; O < l.length; O++) {
@@ -1265,28 +1341,28 @@
                                                 }
                                                 if (0 < C.length && (r = g + " " + v[D], Ca(r, !0, !1, !1) && n.push(r), hi(n).length >= t)) break
                                         } try {
-                                C = 0 < h.length ? Gi.find(h).find(l[O]).not(w("", ",", "", window.simple_not_list)) : Gi.find(l[O]).not(w("", ",", "",
-                                        window.simple_not_list))
-                        } catch (t) {
-                                continue
-                        }
-                        C.each(function(a) {
+                                                C = 0 < h.length ? Gi.find(h).find(l[O]).not(w("", ",", "", window.simple_not_list)) : Gi.find(l[O]).not(w("", ",", "",
+                                                        window.simple_not_list))
+                                        } catch (t) {
+                                                continue
+                                        }
+                        C.each(function (a) {
                                 if (!0 == /^\[class\*\=/g.test(l[O]))
                                         for (x = o(this).attr("class").split(" "), b = new RegExp("^" + y + "(.+)?"), a = 0; a < x
                                                 .length && (_ = b.exec(x[a]), !(null !== _ && (r = g + " ." + _[0], Ca(r, !0, !1, !1) &&
                                                         n.push(r), hi(n).length >= t))); a++);
                                 else if (-1 != l[O].indexOf("[class]")) {
                                         if (s = o(this).attr("class"), -1 != s.indexOf(" ") && (s = s.split(" ")[0]), "" == s) return !
-                                        0;
+                                                0;
                                         if (r = "" == d ? g + " ." + s : g + " " + d + "." + s, Ca(r, !0, !1, !1) && n.push(r), hi(n)
                                                 .length >= t) return !1
                                 } else if (-1 != l[O].indexOf("[id]") || -1 != l[O].indexOf("[id^=")) {
                                         if (r = "" == d ? g + " #" + o(this).attr("id") : g + " " + d + "#" + o(this).attr("id"), Ca(r,
-                                                        !0, !1, !1) && n.push(r), hi(n).length >= t) return !1;
+                                                !0, !1, !1) && n.push(r), hi(n).length >= t) return !1;
                                 } else if (!0 == /^[a-z-A-Z0-9_-]+\[class\*\=/g.test(l[O]))
                                         for (x = o(this).attr("class").split(" "), a = 0; a < x.length; a++)
                                                 if (b = new RegExp("^" + e.split(".")[1] + "(.+)?"), _ = b.exec(x[a]), null !== _ && (
-                                                                r = g + " " + d + "." + _[0], Ca(r, !0, !1, !1) && n.push(r), hi(n)
+                                                        r = g + " " + d + "." + _[0], Ca(r, !0, !1, !1) && n.push(r), hi(n)
                                                                 .length >= t)) return !1
                         })
                 }
@@ -1319,8 +1395,8 @@
                 var e = _a();
                 ":hover" == tn.attr("data-wyp-selector") && (e += ":hover"), ":focus" == tn.attr("data-wyp-selector") && (e += ":focus"), ":link" == tn
                         .attr("data-wyp-selector") && (e += ":link"), ":active" == tn.attr("data-wyp-selector") && (e += ":active"), ":visited" == tn
-                        .attr("data-wyp-selector") && (e += ":visited"), ":checked" == tn.attr("data-wyp-selector") && (e += ":checked"), ":disabled" ==
-                        tn.attr("data-wyp-selector") && (e += ":disabled"), ":enabled" == tn.attr("data-wyp-selector") && (e += ":enabled"),
+                                .attr("data-wyp-selector") && (e += ":visited"), ":checked" == tn.attr("data-wyp-selector") && (e += ":checked"), ":disabled" ==
+                                tn.attr("data-wyp-selector") && (e += ":disabled"), ":enabled" == tn.attr("data-wyp-selector") && (e += ":enabled"),
                         ":invalid" == tn.attr("data-wyp-selector") && (e += ":invalid"), ":valid" == tn.attr("data-wyp-selector") && (e += ":valid"), J(
                                 e) && (e = ""), o("#wyp-selector-editor").trigger("focus").val(e).trigger("keyup"), me()
         }
@@ -1342,7 +1418,7 @@
                         c = t.match(/:invalid(.*?)$/g),
                         u = t.match(/:valid(.*?)$/g);
                 a = null === a ? 0 : a.toString().trim().replace(/:hover/g, "").trim().length, i = null === i ? 0 : i.toString().trim().replace(
-                                /:focus/g, "").trim().length, n = null === n ? 0 : n.toString().trim().replace(/:visited/g, "").trim().length, s =
+                        /:focus/g, "").trim().length, n = null === n ? 0 : n.toString().trim().replace(/:visited/g, "").trim().length, s =
                         null === s ? 0 : s.toString().trim().replace(/:active/g, "").trim().length, r = null === r ? 0 : r.toString().trim().replace(
                                 /:link/g, "").trim().length, l = null === l ? 0 : l.toString().trim().replace(/:checked/g, "").trim().length, d =
                         null === d ? 0 : d.toString().trim().replace(/:disabled/g, "").trim().length, p = null === p ? 0 : p.toString().trim().replace(
@@ -1350,9 +1426,9 @@
                         null === u ? 0 : u.toString().trim().replace(/:valid/g, "").trim().length;
                 var m = t.replace(/\:(hover|focus|link|visited|active|checked|disabled|enabled|invalid|valid)/g, ""),
                         f = Ca(m, !0, !1, !0);
-                return !1 == f ? (o(e).addClass("selector-is-invalid"), !1) : void(0 < Gi.find(m).length && "*" != m && 0 === a && 0 === i && 0 == n &&
+                return !1 == f ? (o(e).addClass("selector-is-invalid"), !1) : void (0 < Gi.find(m).length && "*" != m && 0 === a && 0 === i && 0 == n &&
                         0 == s && 0 == r && 0 == l && 0 == d && 0 == p && 0 == c && 0 == u && (Gi.find(t).hasClass("wyp-selected") && (window
-                                        .ypData["wyp-will-selected"] = _()), L(_i(t)), Q(_i(t), null, !0), ce(), "#wyp-selector-editor" == e &&
+                                .ypData["wyp-will-selected"] = _()), L(_i(t)), Q(_i(t), null, !0), ce(), "#wyp-selector-editor" == e &&
                                 (Qi.removeClass("wyp-selector-editor-active"), window.selectorActive = -1)))
         }
 
@@ -1369,68 +1445,68 @@
                         c = o(window).width(),
                         u, m;
                 if (0 < i.length) {
-                        if (o.each(i, function(e, t) {
-                                        u = Ya(t), t = t.replace(/(\d+)\.(\d+)/g, "$1"), !1 !== u && (n = parseInt(mi(u.replace(/</g, "")
-                                                        .replace(/\>/g, ""))), s = _i(t.match(/\:(.*?)\)/g).toString().replace(/\:/g,
-                                                        "").replace(/\)/g, "")), -1 == u.indexOf(",") && -1 == u.indexOf("and") &&
+                        if (o.each(i, function (e, t) {
+                                u = Ya(t), t = t.replace(/(\d+)\.(\d+)/g, "$1"), !1 !== u && (n = parseInt(mi(u.replace(/</g, "")
+                                        .replace(/\>/g, ""))), s = _i(t.match(/\:(.*?)\)/g).toString().replace(/\:/g,
+                                                "").replace(/\)/g, "")), -1 == u.indexOf(",") && -1 == u.indexOf("and") &&
                                                 270 <= n && (-1 != u.indexOf(">") && "min-width" == o(".media-control").attr(
-                                                                "data-code") && -1 == r.indexOf("min-breakpoint-" + n) && n <= c && (r
+                                                        "data-code") && -1 == r.indexOf("min-breakpoint-" + n) && n <= c && (r
                                                                 .push("min-breakpoint-" + n), m = "", 0 < p(a(null, !1),
                                                                         "[selector=YPtoAddBreakpoint][msize=(min-width:" + s + ")]")
-                                                                .length && (m = " defined-with-llimphi"), l +=
+                                                                        .length && (m = " defined-with-llimphi"), l +=
                                                                 "<div data-breakpoint='" + n + "' data-media-content='" + t +
                                                                 "' data-breakpoint-data='(min-width:" + s +
                                                                 ")' class='min-width breakpoint-item" + m + "' id='min-breakpoint-" +
                                                                 n + "' style='width:" + n + "px;'></div>"), -1 != u.indexOf("<") &&
-                                                        "max-width" == d && -1 == r.indexOf("max-breakpoint-" + n) && (r.push(
+                                                                "max-width" == d && -1 == r.indexOf("max-breakpoint-" + n) && (r.push(
                                                                         "max-breakpoint-" + n), m = "", 0 < p(a(null, !1),
-                                                                        "[selector=YPtoAddBreakpoint][msize=(max-width:" + s + ")]")
-                                                                .length && (m = " defined-with-llimphi"), l +=
-                                                                "<div data-breakpoint='" + n + "' data-media-content='" + t +
-                                                                "' data-breakpoint-data='(max-width:" + s +
-                                                                ")' class='max-width breakpoint-item" + m + "' id='max-breakpoint-" +
-                                                                n + "' style='width:" + n + "px;'></div>")))
-                                }), t.html(l), "max-width" == d) t.find(".breakpoint-item").sort(function(e, t) {
+                                                                                "[selector=YPtoAddBreakpoint][msize=(max-width:" + s + ")]")
+                                                                                .length && (m = " defined-with-llimphi"), l +=
+                                                                        "<div data-breakpoint='" + n + "' data-media-content='" + t +
+                                                                        "' data-breakpoint-data='(max-width:" + s +
+                                                                        ")' class='max-width breakpoint-item" + m + "' id='max-breakpoint-" +
+                                                                        n + "' style='width:" + n + "px;'></div>")))
+                        }), t.html(l), "max-width" == d) t.find(".breakpoint-item").sort(function (e, t) {
                                 return +t.dataset.breakpoint - +e.dataset.breakpoint
                         }).appendTo(t);
                         else {
-                                t.find(".breakpoint-item").sort(function(e, t) {
+                                t.find(".breakpoint-item").sort(function (e, t) {
                                         return +e.dataset.breakpoint - +t.dataset.breakpoint
                                 }).appendTo(t);
                                 var f = t.find(".min-width"),
                                         g = f.length,
                                         h = !1,
                                         y;
-                                f.each(function(e) {
+                                f.each(function (e) {
                                         y = o(this), y.css("z-index", 50 - e), 0 === e && (h = y.css("width")), g == e + 1 ? y.addClass(
                                                 "last-min-breakpoint") : y.css("width", y.next().css("width"))
                                 }), !1 !== h && t.append("<div class='empty-placeholder' style='width:" + h + " !important;'></div>")
                         }
-                        t.find(".breakpoint-item").each(function() {
+                        t.find(".breakpoint-item").each(function () {
                                 var e = o(this),
                                         t = e.attr("data-breakpoint"),
                                         a = e.next(".breakpoint-item").attr("data-breakpoint");
                                 1 >= Math.abs(t - a) && e.remove(), 23 > Math.abs(t - a) ? e.addClass("xsmall-breakpoint") : 44 >= Math
                                         .abs(t - a) && e.addClass("small-breakpoint")
-                        }), t.find(".breakpoint-item").on("mouseover", function() {
+                        }), t.find(".breakpoint-item").on("mouseover", function () {
                                 o(this).addClass("hover-breakpoint"), o(this).nextAll(".breakpoint-item").addClass("hover-breakpoint")
-                        }).on("mouseout", function() {
+                        }).on("mouseout", function () {
                                 tn.hasClass("wyp-contextmenu-breakpoint") || o(".hover-breakpoint").removeClass("hover-breakpoint")
-                        }), t.find(".breakpoint-item").on("mouseenter", function(e) {
+                        }), t.find(".breakpoint-item").on("mouseenter", function (e) {
                                 var a = o(this);
                                 a.tooltip({
                                         template: "<div class=\"tooltip breakpoints-tooltip\"><div class=\"tooltip-arrow\"></div><div class=\"tooltip-inner\"></div></div>",
-                                        title: function() {
+                                        title: function () {
                                                 var e = o(".media-control").text(),
                                                         t = o(this).attr("data-breakpoint"),
                                                         a = "";
                                                 return a = o(this).hasClass("edited") ?
                                                         "<span class='breakpoint-tooltip-e'>(right-click to manage)</span>" :
                                                         o(this).hasClass("defined-with-llimphi") ?
-                                                        "<span class='breakpoint-tooltip-e'>(right-click to manage)</span>" :
-                                                        "<span class='breakpoint-tooltip-t'>(defined by the theme)</span>",
+                                                                "<span class='breakpoint-tooltip-e'>(right-click to manage)</span>" :
+                                                                "<span class='breakpoint-tooltip-t'>(defined by the theme)</span>",
                                                         qi.breakpoint_size.replace("{$1}", t).replace("{$2}",
-                                                        e) + a
+                                                                e) + a
                                         },
                                         delay: {
                                                 show: 50,
@@ -1440,7 +1516,7 @@
                                         trigger: "manual",
                                         container: "body",
                                         html: !0
-                                }).on("shown.bs.tooltip", function() {
+                                }).on("shown.bs.tooltip", function () {
                                         var i = a.outerWidth(),
                                                 n = a.offset(),
                                                 s = a.prev();
@@ -1452,11 +1528,11 @@
                                                 c;
                                         0 < s.length ? p = s.outerWidth() : a.hasClass("min-width") && (p = t.find(
                                                 ".empty-placeholder").width()), 0 !== p && (.5 < r ? c = n
-                                                .left + i - (i - p) / 4 : c = n.left + (i - p) / 4), c && (c -=
-                                                d / 2, l.css("left", c + 1 + "px"))
+                                                        .left + i - (i - p) / 4 : c = n.left + (i - p) / 4), c && (c -=
+                                                                d / 2, l.css("left", c + 1 + "px"))
                                 }), a.tooltip("show")
                         })
-                }!0 == e && X(), setTimeout(function() {
+                } !0 == e && X(), setTimeout(function () {
                         j()
                 }, window.YellowDelay)
         }
@@ -1473,7 +1549,7 @@
                 var e = o(".ed-pnl-list > li.active .op-g");
                 if (o("li[data-loaded]").removeAttr("data-loaded"), 0 < e.length) {
                         var t = _a();
-                        e.each(function() {
+                        e.each(function () {
                                 var e = 1;
                                 "animation-duration-group" == o(this).attr("id") && !0 === S() && (e = 0), 1 == e && pa(G(this), t)
                         }), e.parent().attr("data-loaded", "true")
@@ -1482,7 +1558,7 @@
         }
 
         function ve(e) {
-                e.each(function() {
+                e.each(function () {
                         var e = o(this),
                                 t = e.parents(".op-g"),
                                 a = t.attr("data-css"),
@@ -1494,24 +1570,24 @@
                                         delay: 0,
                                         minLength: 0,
                                         autoFocus: !0,
-                                        close: function() {
+                                        close: function () {
                                                 o("#fake-layer").trigger("click"), o(".active-autocomplete-item")
                                                         .removeClass("active-autocomplete-item"), e.removeClass(
                                                                 "active"), e.parent().removeClass("active"), tn
-                                                        .removeClass("autocomplete-active"), e.parent().find(
-                                                                "select option:contains(" + e.val() + ")").length && e
-                                                        .val(e.parent().find("select option:contains(" + e.val() + ")")
-                                                                .val()), "" == e.val() && e.val(window.openVal), Qi
-                                                        .find("[id^='wyp-font-test-']").remove()
+                                                                        .removeClass("autocomplete-active"), e.parent().find(
+                                                                                "select option:contains(" + e.val() + ")").length && e
+                                                                                        .val(e.parent().find("select option:contains(" + e.val() + ")")
+                                                                                                .val()), "" == e.val() && e.val(window.openVal), Qi
+                                                                                                        .find("[id^='wyp-font-test-']").remove()
                                         },
-                                        change: function() {
+                                        change: function () {
                                                 if ("font-family" == a) {
                                                         var t = mt(e.val());
                                                         t ? (o("#include-webfont-label").css("display", "none"), tt(
-                                                                        null, "--google-webfont", "disable")) : o(
+                                                                null, "--google-webfont", "disable")) : o(
                                                                         "#include-webfont-label").css("display",
-                                                                        "inline-block"), o("#font-family-group")
-                                                                .addClass("font-family-changed");
+                                                                                "inline-block"), o("#font-family-group")
+                                                                                        .addClass("font-family-changed");
                                                         var i = Wn(o.trim(P(e.val()).replace(/ /g, "+")));
                                                         !1 === t && 0 === o("#wyp-font-load-" + i).length && Qi.append(
                                                                 "<link rel='stylesheet' id='wyp-font-load-" +
@@ -1519,41 +1595,41 @@
                                                                 "'  href='https://fonts.googleapis.com/css2?family=" +
                                                                 o.trim(P(e.val()).replace(/ /g, "+")) +
                                                                 ":ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500;1,600;1,700&display=swap' type='text/css' media='all' />"
-                                                                )
+                                                        )
                                                 }
                                         },
-                                        focus: function(t, i) {
+                                        focus: function (t, i) {
                                                 null != window.openVal && ("font-weight" == a && (_t("font-weight"), ht(
-                                                                "font-weight", i.item.value), o(
-                                                                ".ac-d li").each(function() {
-                                                                e.css("fontWeight", i.item
-                                                                        .value)
-                                                        }), o(".ac-d li").css("fontFamily", o(
-                                                                "#wyp-font-family").val())), "font-family" ==
-                                                        a && (clearTimeout(window.load_near_fonts_delay), window
-                                                                .load_near_fonts_delay = setTimeout(function() {
-                                                                        gt()
-                                                                }, 48), _t("font-family"), ht("font-family", i
-                                                                        .item.value)))
+                                                        "font-weight", i.item.value), o(
+                                                                ".ac-d li").each(function () {
+                                                                        e.css("fontWeight", i.item
+                                                                                .value)
+                                                                }), o(".ac-d li").css("fontFamily", o(
+                                                                        "#wyp-font-family").val())), "font-family" ==
+                                                                        a && (clearTimeout(window.load_near_fonts_delay), window
+                                                                                .load_near_fonts_delay = setTimeout(function () {
+                                                                                        gt()
+                                                                                }, 48), _t("font-family"), ht("font-family", i
+                                                                                        .item.value)))
                                         },
-                                        open: function(i) {
+                                        open: function (i) {
                                                 W({
-                                                                index: 2147483646,
-                                                                container: ".ed-pnl",
-                                                                callback: function() {}
-                                                        }), o(i.target).next().find("ul").width(parseFloat(e.css(
-                                                                "width")) - 2), null == window.openVal && (window
+                                                        index: 2147483646,
+                                                        container: ".ed-pnl",
+                                                        callback: function () { }
+                                                }), o(i.target).next().find("ul").width(parseFloat(e.css(
+                                                        "width")) - 2), null == window.openVal && (window
                                                                 .openVal = e.val()), e.addClass("active"), e.parent()
-                                                        .addClass("active"), tn.addClass("autocomplete-active");
+                                                                        .addClass("active"), tn.addClass("autocomplete-active");
                                                 var s = e.val();
                                                 o("#autocomplete-custom-style-" + a).remove(), o(
                                                         ".up-style-autocomplete").removeClass(
-                                                        "up-style-autocomplete"), o(
-                                                        ".up-style-autocomplete-input").removeClass(
-                                                        "up-style-autocomplete-input");
+                                                                "up-style-autocomplete"), o(
+                                                                        ".up-style-autocomplete-input").removeClass(
+                                                                                "up-style-autocomplete-input");
                                                 var r = e.get(0).getBoundingClientRect(),
                                                         l = o(".ed-pnl-list > li.active > .wyp-t-cont").get(0)
-                                                        .getBoundingClientRect(),
+                                                                .getBoundingClientRect(),
                                                         d = 272,
                                                         p = l.bottom - r.top - r.height + 1 - 10,
                                                         c = r.top - l.top - 10,
@@ -1567,9 +1643,9 @@
                                                                 "px;}</style>"), d = p;
                                                 else if (c <= p) m = parseInt(p / u), 16 < m && (m = 16), p = parseInt(
                                                         m) * u, tn.append(
-                                                        "<style id=\"autocomplete-custom-style-" + a + "\">#" +
-                                                        a + "-group .ui-autocomplete.ui-menu{max-height:" + p +
-                                                        "px;}</style>"), d = p;
+                                                                "<style id=\"autocomplete-custom-style-" + a + "\">#" +
+                                                                a + "-group .ui-autocomplete.ui-menu{max-height:" + p +
+                                                                "px;}</style>"), d = p;
                                                 else if ("font-family" != a) {
                                                         m = parseInt(c / u), 16 < m && (m = 16), c = parseInt(m) * u;
                                                         var f = t.find(".ui-autocomplete.ui-menu").outerHeight() + r
@@ -1581,45 +1657,45 @@
                                                                 "-group .ui-autocomplete.ui-menu{top:-" + f +
                                                                 "px;max-height:" + (f - r.height + 2) +
                                                                 "px;}</style>"), t.find(
-                                                                ".ui-autocomplete.ui-menu").addClass(
-                                                                "up-style-autocomplete"), e.addClass(
-                                                                "up-style-autocomplete-input"), d = c
+                                                                        ".ui-autocomplete.ui-menu").addClass(
+                                                                                "up-style-autocomplete"), e.addClass(
+                                                                                        "up-style-autocomplete-input"), d = c
                                                 }
                                                 "font-family" == a ? -1 != s.indexOf(",") && (s = o.trim(s.split(",")[
-                                                                0]).replace(/'/g, "").replace(/"/g, "")) :
+                                                        0]).replace(/'/g, "").replace(/"/g, "")) :
                                                         "text-shadow" == a && ("rgba(0, 0, 0, 0.3) 0px 1px 1px" == s ?
                                                                 s = "Basic Shadow" :
                                                                 "rgb(255, 255, 255) 1px 1px 0px, rgb(170, 170, 170) 2px 2px 0px" ==
-                                                                s ? s = "Multiple" :
-                                                                "rgb(255, 0, 0) -1px 0px 0px, rgb(0, 255, 255) 1px 0px 0px" ==
-                                                                s ? s = "Anaglyph" :
-                                                                "rgb(255, 255, 255) 0px 1px 1px, rgb(0, 0, 0) 0px -1px 1px" ==
-                                                                s ? s = "Emboss" :
-                                                                "rgb(255, 255, 255) 0px 0px 2px, rgb(255, 255, 255) 0px 0px 4px, rgb(255, 255, 255) 0px 0px 6px, rgb(255, 119, 255) 0px 0px 8px, rgb(255, 0, 255) 0px 0px 12px, rgb(255, 0, 255) 0px 0px 16px, rgb(255, 0, 255) 0px 0px 20px, rgb(255, 0, 255) 0px 0px 24px" ==
-                                                                s ? s = "Neon" :
-                                                                "rgb(0, 0, 0) 0px 1px 1px, rgb(0, 0, 0) 0px -1px 1px, rgb(0, 0, 0) 1px 0px 1px, rgb(0, 0, 0) -1px 0px 1px" ==
-                                                                s && (s = "Outline"));
-                                                var y = e.parent().find(".ac-d li").filter(function() {
+                                                                        s ? s = "Multiple" :
+                                                                        "rgb(255, 0, 0) -1px 0px 0px, rgb(0, 255, 255) 1px 0px 0px" ==
+                                                                                s ? s = "Anaglyph" :
+                                                                                "rgb(255, 255, 255) 0px 1px 1px, rgb(0, 0, 0) 0px -1px 1px" ==
+                                                                                        s ? s = "Emboss" :
+                                                                                        "rgb(255, 255, 255) 0px 0px 2px, rgb(255, 255, 255) 0px 0px 4px, rgb(255, 255, 255) 0px 0px 6px, rgb(255, 119, 255) 0px 0px 8px, rgb(255, 0, 255) 0px 0px 12px, rgb(255, 0, 255) 0px 0px 16px, rgb(255, 0, 255) 0px 0px 20px, rgb(255, 0, 255) 0px 0px 24px" ==
+                                                                                                s ? s = "Neon" :
+                                                                                                "rgb(0, 0, 0) 0px 1px 1px, rgb(0, 0, 0) 0px -1px 1px, rgb(0, 0, 0) 1px 0px 1px, rgb(0, 0, 0) -1px 0px 1px" ==
+                                                                                                s && (s = "Outline"));
+                                                var y = e.parent().find(".ac-d li").filter(function () {
                                                         return "font-weight" == a ? o.text([this]) ===
                                                                 s || o.text([this]).replace(/\D/g,
-                                                                "") === s : o.text([this]) === s
+                                                                        "") === s : o.text([this]) === s
                                                 });
                                                 if (1 == y.length && (o(".active-autocomplete-item").removeClass(
-                                                                        "active-autocomplete-item"), 0 === o(
-                                                                        ".active-autocomplete-item").length && y
-                                                                .addClass("active-autocomplete-item")), 0 < o(
-                                                                ".active-autocomplete-item").length) {
+                                                        "active-autocomplete-item"), 0 === o(
+                                                                ".active-autocomplete-item").length && y
+                                                                        .addClass("active-autocomplete-item")), 0 < o(
+                                                                                ".active-autocomplete-item").length) {
                                                         e.parent().find(".ac-d").find("li.ui-state-focus").removeClass(
                                                                 "ui-state-focus");
                                                         var w = e.parent().find(".ac-d li.active-autocomplete-item")
                                                                 .parent(),
                                                                 v = e.parent().find(
-                                                                ".ac-d li.active-autocomplete-item"),
+                                                                        ".ac-d li.active-autocomplete-item"),
                                                                 b = v.height();
                                                         w.scrollTop(w.scrollTop() + v.position().top - parseInt((
                                                                 parseInt(d / b) - 1) / 2) * b)
                                                 }
-                                                if ("font-weight" == a) o(".ac-d li").each(function() {
+                                                if ("font-weight" == a) o(".ac-d li").each(function () {
                                                         var e = Math.abs(mi(o(this).text()));
                                                         o(this).css("fontWeight", e)
                                                 }), o("#ac-pl-font-weight ul li").css("fontFamily", o(
@@ -1629,23 +1705,23 @@
                                                 else if ("animation-name" == a) {
                                                         var h, x;
                                                         o("#animation-name-group .ui-autocomplete.ui-menu li").each(
-                                                                function() {
+                                                                function () {
                                                                         h = o(this), x = h.text()
                                                                 })
-                                                } else "text-shadow" == a ? o("#ac-pl-text-shadow li").each(function(
-                                                e) {
+                                                } else "text-shadow" == a ? o("#ac-pl-text-shadow li").each(function (
+                                                        e) {
                                                         o(this).css("textShadow", n[e].value)
-                                                }) : "cursor" == a && o("#ac-pl-cursor li").each(function(e) {
+                                                }) : "cursor" == a && o("#ac-pl-cursor li").each(function (e) {
                                                         o(this).attr("style", "cursor:" + n[e].value +
                                                                 " !important;")
                                                 })
                                         },
                                         appendTo: e.next()
-                                }).focus(function() {
+                                }).focus(function () {
                                         clearTimeout(window.AutoCompleteDelay), window.AutoCompleteDelay = setTimeout(
-                                function() {
-                                                e.catcomplete("search", "")
-                                        }, window.Yellow2Delay)
+                                                function () {
+                                                        e.catcomplete("search", "")
+                                                }, window.Yellow2Delay)
                                 })
                 })
         }
@@ -1658,9 +1734,9 @@
                 var i = e.parent().parent().parent(),
                         n;
                 if ("-" == e.parent().find(".css-un").val() && e.hasClass("css-va") && e.val() != be(i) && e.parent().find(".css-un").val("px").trigger(
-                                "autogrow"), isNaN(e.parent().find(".css-va").val()) && !1 == o(document.activeElement).hasClass("css-un") && e.parent()
-                        .find(".css-un").val("-").trigger("autogrow"), !1 === t && (t = e.parent().find(".css-va").val(), a = e.parent().find(".css-un")
-                                .val()), /(\d+)([a-z%]{1,3})$/i.test(t)) {
+                        "autogrow"), isNaN(e.parent().find(".css-va").val()) && !1 == o(document.activeElement).hasClass("css-un") && e.parent()
+                                .find(".css-un").val("-").trigger("autogrow"), !1 === t && (t = e.parent().find(".css-va").val(), a = e.parent().find(".css-un")
+                                        .val()), /(\d+)([a-z%]{1,3})$/i.test(t)) {
                         var s = t.match(/(\d+)([a-z%]{1,3})$/i);
                         /^(em|rem|vh|vw|%|px|ms|s|pt|pc|in|mm|cm|ex|ch|vmin|vmax)$/.test(s[2]) && (t = parseFloat(s[1]), a = s[2])
                 }
@@ -1677,7 +1753,7 @@
 
         function _e(e) {
                 if (!1 == window.ypData["wyp-css-ed-act"]) return !1;
-                if (!C()) n.setValue(Et(!0, null, !0)), setTimeout(function() {
+                if (!C()) n.setValue(Et(!0, null, !0)), setTimeout(function () {
                         n.getSession().removeMarker(window.typeHereMarker)
                 }, 2), e && n.focus(), n.execCommand("gotolineend");
                 else if (!1 == window.disable_auto_insert) {
@@ -1685,7 +1761,7 @@
                         var t = Et(!1, null, !0),
                                 a = t.split("\ta:a")[0].split(/\r\n|\r|\n/).length;
                         t = t.replace(/a:a !important;/g, ""), t = t.replace(/a:a;/g, ""), tt(null, "a", "disable", ""), n.setValue(t), n.resize(!0),
-                                setTimeout(function() {
+                                setTimeout(function () {
                                         n.scrollToLine(a, !0, !1);
                                         var e = ace.require("ace/range").Range,
                                                 t = "";
@@ -1712,9 +1788,9 @@
                         s = 0,
                         r = 0,
                         l = "";
-                for (s = 0; s < n.length; s++) l += 0 < s ? window.separator + n[s] : n[s], 1 < Gi.find(l).length && Gi.find(l).each(function() {
+                for (s = 0; s < n.length; s++) l += 0 < s ? window.separator + n[s] : n[s], 1 < Gi.find(l).length && Gi.find(l).each(function () {
                         ")" != l.substr(l.length - 1) && 0 < o(this).parent().length && (r = 0, o(this).parent().children().each(
-                                function() {
+                                function () {
                                         r++, (0 < o(this).find("." + a).length || o(this).hasClass(a)) && (l = l +
                                                 ":nth-child(" + r + ")")
                                 }))
@@ -1733,8 +1809,8 @@
 
         function ze(e) {
                 for (var t = ua(e), a = "", n = 0, s, r, l, d; n < t.length; n++) r = t[n].replace(/:nth-child\((.*?)\)/i, ""), l = _i(o.trim(a + window
-                                .separator + r + window.separator + r)), d = Gi.find(l), s = d.length, 0 < s && d.hasClass("wyp-selected") ? a = _i(a) +
-                        " > " + t[n] + window.separator : a += t[n] + window.separator;
+                        .separator + r + window.separator + r)), d = Gi.find(l), s = d.length, 0 < s && d.hasClass("wyp-selected") ? a = _i(a) +
+                                " > " + t[n] + window.separator : a += t[n] + window.separator;
                 if (a = o.trim(a), 1 < Gi.find(a).length && (a = a.replace(/(?=[^ ]*$)/i, " > ")), -1 != a.indexOf(">")) {
                         var p = a.split(">").length,
                                 c = Gi.find(a).length;
@@ -1764,11 +1840,11 @@
                         s = t.length,
                         r = "",
                         l, d, p;
-                t.each(function(e) {
-                        return !!(e < a - window.maxDeep) || void(l = this, l.classList.add("wyp-pa-r" + e), d = ya(l), p = Se(d, l),
+                t.each(function (e) {
+                        return !!(e < a - window.maxDeep) || void (l = this, l.classList.add("wyp-pa-r" + e), d = ya(l), p = Se(d, l),
                                 n += s - 1 == e ? "<li data-index='" + e + "' data-parent-selector='" + d +
-                                "' class='active'><span>" + p + "</span></li>" : "<li data-index='" + e +
-                                "' data-parent-selector='" + d + "'><span>" + p + "</span></li>", r += p + " ")
+                                        "' class='active'><span>" + p + "</span></li>" : "<li data-index='" + e +
+                                        "' data-parent-selector='" + d + "'><span>" + p + "</span></li>", r += p + " ")
                 }), 70 < r.length && 4 < s && e.parent().addClass("ed-eld-larger"), e.append(n)
         }
 
@@ -1784,19 +1860,19 @@
                         var t = _().parentsUntil("html"),
                                 a = t.length - 1,
                                 n;
-                        t.each(function(t) {
-                                        return !(t > window.maxDeep) && void(e = Se(ya(this), this), 22 < e.length && (e = e.substr(0, 21) +
-                                                        "&hellip;"), n = "", !0 == Ee(null, "wyp-pa-r" + (a - t)) && (n = "Edited"), e =
-                                                e + "<i class='wyp-contextmenu-small'>" + n + "</i>", window.parentItems +=
-                                                "\"parent-" + t + "\" : {\"name\": \"" + e + "\"},")
-                                }), window.parentItems += "\"show-more-parent-link\" : {\"name\": \"...\", \"className\": \"show-more-parent-link\"},",
+                        t.each(function (t) {
+                                return !(t > window.maxDeep) && void (e = Se(ya(this), this), 22 < e.length && (e = e.substr(0, 21) +
+                                        "&hellip;"), n = "", !0 == Ee(null, "wyp-pa-r" + (a - t)) && (n = "Edited"), e =
+                                        e + "<i class='wyp-contextmenu-small'>" + n + "</i>", window.parentItems +=
+                                        "\"parent-" + t + "\" : {\"name\": \"" + e + "\"},")
+                        }), window.parentItems += "\"show-more-parent-link\" : {\"name\": \"...\", \"className\": \"show-more-parent-link\"},",
                                 window.parentItems = o.parseJSON("{" + window.parentItems.replace(/,$/g, "").toString() + "}")
                 }
-                "" == window.childrenItems && (e = "", _().children().each(function(t) {
-                                return !(t > window.maxDeep) && void("BR" != o(this).prop("tagName").toUpperCase() && (e = Se(ya(this),
-                                                this), 22 < e.length && (e = e.substr(0, 21) + "&hellip;"), window
+                "" == window.childrenItems && (e = "", _().children().each(function (t) {
+                        return !(t > window.maxDeep) && void ("BR" != o(this).prop("tagName").toUpperCase() && (e = Se(ya(this),
+                                this), 22 < e.length && (e = e.substr(0, 21) + "&hellip;"), window
                                         .childrenItems += "\"children-" + t + "\" : {\"name\": \"" + e + "\"},"))
-                        }), window.childrenItems +=
+                }), window.childrenItems +=
                         "\"show-more-children-link\" : {\"name\": \"...\", \"className\": \"show-more-children-link\"},", window.childrenItems =
                         o.parseJSON("{" + window.childrenItems.replace(/,$/g, "").toString() + "}"))
         }
@@ -1817,9 +1893,9 @@
                 o(".wyp-contextmenu-reset-single-childs,.wyp-contextmenu-reset-template-childs,.wyp-contextmenu-reset-global-childs,.wyp-contextmenu-reset-single-self,.wyp-contextmenu-reset-template-self,.wyp-contextmenu-reset-global-self")
                         .removeClass("wyp-disable-contextmenu");
                 for (var e = [], a = 0, n = 0, s = 0, r = 0, l = 0, d = 0, p = [], c = null, u = ["global", "template", "single"], m = 0, f = 0, g, h,
-                                y, w, v, b; f < u.length; f++) {
+                        y, w, v, b; f < u.length; f++) {
                         if (n = 0, s = 0, r = 0, c = u[f], o(".wyp-contextmenu-reset-" + c + "-childs,.wyp-contextmenu-reset-" + c + "-self").addClass(
-                                        "wyp-disable-contextmenu"), w = Nt(c), c == E() && (v = w), p = w.selectors, e = w.rules, !1 == p || null ==
+                                "wyp-disable-contextmenu"), w = Nt(c), c == E() && (v = w), p = w.selectors, e = w.rules, !1 == p || null ==
                                 p || 0 >= p.length) {
                                 o(".wyp-contextmenu-reset-" + c).addClass("wyp-disable-contextmenu");
                                 continue
@@ -1827,25 +1903,25 @@
                         for (b = 0; b < p.length; b++)(h = e[b], g = xi(p[b], !0, !0, !0, !0), y = Ca(g, !0, !1, !1), !1 != y) && (0 < Gi.find(g)
                                 .parents(".wyp-selected").length ? (o(".wyp-contextmenu-reset-" + c + "-childs").removeClass(
                                         "wyp-disable-contextmenu"), d++, a += h, n += h, s += h) : !0 == Gi.find(g).hasClass("wyp-selected") &&
-                                (o(".wyp-contextmenu-reset-" + c + "-self").removeClass("wyp-disable-contextmenu"), l++, a += h, n += h, r += h)
-                                );
+                        (o(".wyp-contextmenu-reset-" + c + "-self").removeClass("wyp-disable-contextmenu"), l++, a += h, n += h, r += h)
+                        );
                         0 == n && o(".wyp-contextmenu-reset-" + c).addClass("wyp-disable-contextmenu"), o(".wyp-contextmenu-reset-" + c +
                                 "-self > span").html(o(".wyp-contextmenu-reset-" + c + "-self > span").nodeText() +
-                                "<i class='wyp-contextmenu-small'>" + r + "</i>"), o(".wyp-contextmenu-reset-" + c + "-childs > span").html(o(
-                                        ".wyp-contextmenu-reset-" + c + "-childs > span").nodeText() + "<i class='wyp-contextmenu-small'>" + s +
-                                "</i>"), m += r
+                                        "<i class='wyp-contextmenu-small'>" + r + "</i>"), o(".wyp-contextmenu-reset-" + c + "-childs > span").html(o(
+                                                ".wyp-contextmenu-reset-" + c + "-childs > span").nodeText() + "<i class='wyp-contextmenu-small'>" + s +
+                                                "</i>"), m += r
                 }
                 0 == l && 0 == d && o(".wyp-contextmenu-reset-styles").addClass("wyp-disable-contextmenu"), 0 == l ? o(".wyp-contextmenu-review-styles")
                         .addClass("wyp-disable-contextmenu") : o(".wyp-contextmenu-review-styles > span").html(o(
                                 ".wyp-contextmenu-review-styles > span").nodeText() + "<i class='wyp-contextmenu-small'>" + m + "</i>"), o(
-                                ".wyp-contextmenu-pseudo-classes .wyp-contextmenu-small").remove(), p = v.selectors;
+                                        ".wyp-contextmenu-pseudo-classes .wyp-contextmenu-small").remove(), p = v.selectors;
                 var x = "";
                 if (!1 != p && null != p && 0 < p.length)
                         for (b = 0; b < p.length; b++) !1 != /(:|yp-selector-)(hover|focus|active|visited|link|checked|disabled|enabled|invalid|valid)/g
                                 .test(p[b]) && (x = p[b].match(
-                                                /(:|\.yp-selector-)(hover|focus|active|visited|link|checked|disabled|enabled|invalid|valid)/g)[0]
+                                        /(:|\.yp-selector-)(hover|focus|active|visited|link|checked|disabled|enabled|invalid|valid)/g)[0]
                                         .replace(/(\:|\.yp-selector-)/g, ""), g = xi(p[b], !0, !0, !0, !0), y = Ca(g, !0, !1, !1), !1 != y) && !0 == Gi
-                                .find(g).hasClass("wyp-selected") && o(".wyp-contextmenu-" + x).append("<i class='wyp-contextmenu-small'>Edited</i>")
+                                                .find(g).hasClass("wyp-selected") && o(".wyp-contextmenu-" + x).append("<i class='wyp-contextmenu-small'>Edited</i>")
         }
 
         function Be(e) {
@@ -1871,7 +1947,7 @@
                         s || (f += 10), t > u && m.height(u - f)
                 }
                 n.css("width", parseInt(a.width()) + "px"), i.scrollTop(window.lastScrollTop), 0 < o(".ed-pnl-list > li.active").length ? n.hide() : n
-                        .show(), !1 == A() && (clearTimeout(vn), vn = setTimeout(function() {
+                        .show(), !1 == A() && (clearTimeout(vn), vn = setTimeout(function () {
                                 d > p ? a.css("marginRight", 4 + ei() + "px") : a.css("marginRight", "4px")
                         }, window.Yellow2Delay))
         }
@@ -1934,8 +2010,8 @@
                                 var z = bi(k, !0, t),
                                         O = sn.general.find(".wyp-selected-tooltip");
                                 0 == O.length && sn.general.append(
-                                                "<div class='wyp-selected-tooltip'><div class='wyp-slct-tooltip'><span class='wyp-slct-menu'></span></div><span class='wyp-move-handle' title='Arrastrar elemento seleccionado'></span><small class='wyp-tooltip-small'></small></div>"
-                                                ), sn.general.get(0).style.setProperty("--tooltip-selector", "\"" + o.trim(k) + "\""), sn.general.get(0)
+                                        "<div class='wyp-selected-tooltip'><div class='wyp-slct-tooltip'><span class='wyp-slct-menu'></span></div><span class='wyp-move-handle' title='Arrastrar elemento seleccionado'></span><small class='wyp-tooltip-small'></small></div>"
+                                ), sn.general.get(0).style.setProperty("--tooltip-selector", "\"" + o.trim(k) + "\""), sn.general.get(0)
                                         .style.setProperty("--tooltip-title", "\"" + z + "\"");
                                 var D = Pa(),
                                         A = Ra(a, D),
@@ -1963,12 +2039,12 @@
                 var e = _().get(0),
                         t;
                 return (J(e) ? (t = {}, t.width = 0, t.height = 0) : t = e.getBoundingClientRect(), 0 == t.width && 0 == t.height) ? (clearTimeout(
-                        window.SelectedElHidden), window.SelectedElHidden = setTimeout(function() {
-                        C() && (!Ji.hasClass("wyp-ele-n-vis") && Li("Elemento oculto",
+                        window.SelectedElHidden), window.SelectedElHidden = setTimeout(function () {
+                                C() && (!Ji.hasClass("wyp-ele-n-vis") && Li("Elemento oculto",
                                         "El elemento seleccionado está oculto en el tamaño de pantalla actual.", "selectedElement"
-                                        ), Ji.addClass("wyp-ele-n-vis"))
-                }, 600), !1) : void(clearTimeout(window.SelectedElHidden), Bi("selectedElement"), Ji.removeClass("wyp-ele-n-vis"), Ia(
-                        ".wyp-selected", "wyp-selected-boxed"), ti(), ii())
+                                ), Ji.addClass("wyp-ele-n-vis"))
+                        }, 600), !1) : void (clearTimeout(window.SelectedElHidden), Bi("selectedElement"), Ji.removeClass("wyp-ele-n-vis"), Ia(
+                                ".wyp-selected", "wyp-selected-boxed"), ti(), ii())
         }
 
         function Pe(e) {
@@ -1986,7 +2062,7 @@
                 null == l && (l = c(d, "[selector=" + gi(e) + "][rule=" + t + "][msize=" + s + "]"));
                 var p = null;
                 if (p = c(d, "[selector=" + gi(e) + "][rule=" + h(t) + "][msize=" + s + "]"), null != p && (l = p + 1), r(u(a(null, !1), "[selector=" +
-                                gi(e) + "][rule=" + t + "][msize=" + s + "]")), r(u(a(null, !1), "[selector=" + gi(e) + "][rule=" + h(t) + "][msize=" +
+                        gi(e) + "][rule=" + t + "][msize=" + s + "]")), r(u(a(null, !1), "[selector=" + gi(e) + "][rule=" + h(t) + "][msize=" +
                                 s + "]")), "animation-name" == t && $e(e, t, i, n, s, o), "disable" == i || "" == i || "undefined" == i || null === i)
                         return !1;
                 "a" != i && !0 == window.ypOption.append_auto_comments && Ci(e, null);
@@ -1994,18 +2070,18 @@
                         g = Re(s),
                         y = i + n;
                 if ("" != gi(e) && (!0 === S() && "position" != t ? (Gi.find("#wyp-anim-scenes #" + gi(Qi.attr("data-anim-scene") + t)).remove(), Gi
-                                .find("#wyp-anim-scenes #" + Qi.attr("data-anim-scene") + "").append("<style data-rule=\"" + t +
-                                        "\" class=\"style-" + Qi.attr("data-anim-scene") + " scenes-" + gi(t) + "-style\">" + e + "{" + t +
-                                        ":" + y + " !important}</style>")) : (d = a(null, !1), -1 != window.webkitArray.indexOf(t) && r(m(d, f +
-                                e + "{-webkit-" + t + ":" + y + " !important}" + g, l)), r(m(a(null, !1), f + e + "{" + t + ":" + y +
-                                " !important}" + g, l)))), Ji.hasClass("wyp-wf-on") && C()) {
+                        .find("#wyp-anim-scenes #" + Qi.attr("data-anim-scene") + "").append("<style data-rule=\"" + t +
+                                "\" class=\"style-" + Qi.attr("data-anim-scene") + " scenes-" + gi(t) + "-style\">" + e + "{" + t +
+                                ":" + y + " !important}</style>")) : (d = a(null, !1), -1 != window.webkitArray.indexOf(t) && r(m(d, f +
+                                        e + "{-webkit-" + t + ":" + y + " !important}" + g, l)), r(m(a(null, !1), f + e + "{" + t + ":" + y +
+                                                " !important}" + g, l)))), Ji.hasClass("wyp-wf-on") && C()) {
                         var w = qt(t)[0];
                         ("color" == t || "background-color" == t || "background-image" == t || "box-shadow" == w || "border-color" == t ||
                                 "text-shadow" == t || -1 != w.indexOf("-radius") || "filter" == w || "backdrop-filter" == w) && _().addClass(
-                                "wyp-no-wf")
+                                        "wyp-no-wf")
                 }
                 var v = nt(null, t, y);
-                v.always(function(l) {
+                v.always(function (l) {
                         if (!1 == l) {
                                 var d = ua(e).length;
                                 if (12 < d + 1) return !1;
@@ -2014,9 +2090,9 @@
                                 if (window.minCrpdSlctr = !1, ua(p).length <= d) return !1;
                                 r(u(a(o, !1), "[selector=" + gi(e) + "][rule=" + t + "][msize=" + s + "]"), o), r(u(a(o, !1),
                                         "[selector=" + gi(e) + "][rule=" + h(t) + "][msize=" + s + "]"), o), Ie(p, t, i, n, s,
-                                        o, "default"), setTimeout(function() {
-                                        Ze()
-                                }, window.Yellow2Delay)
+                                                o, "default"), setTimeout(function () {
+                                                        Ze()
+                                                }, window.Yellow2Delay)
                         }
                 })
         }
@@ -2024,49 +2100,64 @@
         function Ye(e) {
                 var t = o("<pre>");
                 t.html(e), e = t.html();
-                for (var a = e.replace(/\,\r?\n(\s+)?/g, function(e) {
-                                var t = ",",
-                                        i = e.match(/\r?\n/g);
-                                if (i)
-                                        for (var n = 0; n < i.length; n++) t += "tx8thk3bz1u9i6av";
-                                return t
-                        }).replace(/\r?\n(\s+)?\{/g, function(e) {
-                                var t = "{",
-                                        i = e.match(/\r?\n/g);
-                                if (i)
-                                        for (var n = 0; n < i.length; n++) t += "tx8thk3bz1u9i6av";
-                                return t
-                        }).replace(/\:\r?\n(\s+)?/g, function(e) {
-                                var t = ":",
-                                        i = e.match(/\r?\n/g);
-                                if (i)
-                                        for (var n = 0; n < i.length; n++) t += "tx8thk3bz1u9i6av";
-                                return t
-                        }).split(/\r?\n/g), s = {
-                                open: 0,
-                                isComment: !1,
-                                close: 0
-                        }, r = a.length, l = null, d = null, p = 0, c = 0, u, m, f, g, h, y, w, v, b; c < r; c++) {
+                for (var a = e.replace(/\,\r?\n(\s+)?/g, function (e) {
+                        var t = ",",
+                                i = e.match(/\r?\n/g);
+                        if (i)
+                                for (var n = 0; n < i.length; n++) t += "tx8thk3bz1u9i6av";
+                        return t
+                }).replace(/\r?\n(\s+)?\{/g, function (e) {
+                        var t = "{",
+                                i = e.match(/\r?\n/g);
+                        if (i)
+                                for (var n = 0; n < i.length; n++) t += "tx8thk3bz1u9i6av";
+                        return t
+                }).replace(/\:\r?\n(\s+)?/g, function (e) {
+                        var t = ":",
+                                i = e.match(/\r?\n/g);
+                        if (i)
+                                for (var n = 0; n < i.length; n++) t += "tx8thk3bz1u9i6av";
+                        return t
+                }).split(/\r?\n/g), s = {
+                        open: 0,
+                        isComment: !1,
+                        close: 0
+                }, r = a.length, l = null, d = null, p = 0, c = 0, u, m, f, g, h, y, w, v, b; c < r; c++) {
                         if (u = a[c], m = null, g = 0, h = null, d = null, w = u.match(/\/\*/g), w && 0 < w.length && (s.isComment = !0), y = u.match(
-                                        /\*\//g), s.isComment && y && 0 < y.length && (s.isComment = !1), /tx8thk3bz1u9i6av/.test(u) && (u = u.replace(
+                                /\*\//g), s.isComment && y && 0 < y.length && (s.isComment = !1), /tx8thk3bz1u9i6av/.test(u) && (u = u.replace(
                                         /tx8thk3bz1u9i6av/g,
-                                        function() {
+                                        function () {
                                                 return p++, ""
                                         })), u = u.replace(/(\/\*)[^\n]+(\*\/)/g, ""), u = u.replace(/\s+/g, ""), u = u.replace(
-                                        /(\"([^\"]+)?\"|\'([^\']+)?\'|\(([^\)]+)?\))/g, "np2ne4pf9j3x8hpj"), !1 == /\/\*/.test(u) && /\*\//.test(u) ?
-                                u = u.replace(/^([^\n]+)?(\*\/)/g, "") : /\/\*/.test(u) && !1 == /\*\//.test(u) && (u = u.replace(/(\/\*)([^\n]+)?$/g,
-                                        "")), w && 0 < w.length && 0 == u.length) continue;
+                                                /(\"([^\"]+)?\"|\'([^\']+)?\'|\(([^\)]+)?\))/g, "np2ne4pf9j3x8hpj"), !1 == /\/\*/.test(u) && /\*\//.test(u) ?
+                                        u = u.replace(/^([^\n]+)?(\*\/)/g, "") : /\/\*/.test(u) && !1 == /\*\//.test(u) && (u = u.replace(/(\/\*)([^\n]+)?$/g,
+                                                "")), w && 0 < w.length && 0 == u.length) continue;
                         else if (y && 0 < y.length && 0 == u.length) continue;
                         else if (null === w && null === y && s.isComment) continue;
                         else if (0 == u.length) continue;
                         if (f = u.match(/\}/g), m = u.match(/\{/g), m && (s.open += m.length, h =
-                                        /^(\s+)?\@(keyframes|-webkit-keyframes|-moz-keyframes|-o-keyframes|media|supports|-webkit-supports|-moz-supports|-o-supports|document|-webkit-document|-moz-document|-o-document)/g
+                                /^(\s+)?\@(keyframes|-webkit-keyframes|-moz-keyframes|-o-keyframes|media|supports|-webkit-supports|-moz-supports|-o-supports|document|-webkit-document|-moz-document|-o-document)/g
                                         .test(u) ? "function-open" : "selector-open"), f && (s.close += f.length), g = s.open - s.close,
                                 "function-open" == h ? l = h : "selector-open" == h && 2 > g ? l = h : 0 == g && (l = null), null === f && null === m) {
                                 if ("function-open" == l && 2 == g) {
                                         if (!1 === /^(\s+)?([^\:]+\:[^\;]+\;)/.test(u))
                                                 if (v = u.match(/:/g), b = u.match(/\;/g), v && b && 0 < v.length && b.length === v.length);
                                                 else if (!/^(\s+)?([^\:]+\:[^\;]+)/.test(u)) {
+                                                        d = {
+                                                                text: "Propiedad CSS inválida en la línea " + (c + p + 1),
+                                                                index: c + 1
+                                                        };
+                                                        break
+                                                } else if (!1 == a[c + 1] || !1 == /^[^\:\;]+$/g.test(a[c + 1].replace(/\/\*([^\n]+)?\*\//g, ""))) {
+                                                        d = {
+                                                                text: "se esperaba ; en la línea " + (c + p + 1),
+                                                                index: c + 1
+                                                        };
+                                                        break
+                                                }
+                                } else if ("selector-open" == l && 1 == g && !1 === /^(\s+)?([^\:]+\:[^\;]+\;(\s+)?$)/.test(u))
+                                        if (v = u.match(/:/g), b = u.match(/\;/g), v && b && 0 < v.length && b.length === v.length);
+                                        else if (!/^(\s+)?([^\:]+\:[^\;]+)/.test(u)) {
                                                 d = {
                                                         text: "Propiedad CSS inválida en la línea " + (c + p + 1),
                                                         index: c + 1
@@ -2079,21 +2170,6 @@
                                                 };
                                                 break
                                         }
-                                } else if ("selector-open" == l && 1 == g && !1 === /^(\s+)?([^\:]+\:[^\;]+\;(\s+)?$)/.test(u))
-                                        if (v = u.match(/:/g), b = u.match(/\;/g), v && b && 0 < v.length && b.length === v.length);
-                                        else if (!/^(\s+)?([^\:]+\:[^\;]+)/.test(u)) {
-                                        d = {
-                                                text: "Propiedad CSS inválida en la línea " + (c + p + 1),
-                                                index: c + 1
-                                        };
-                                        break
-                                } else if (!1 == a[c + 1] || !1 == /^[^\:\;]+$/g.test(a[c + 1].replace(/\/\*([^\n]+)?\*\//g, ""))) {
-                                        d = {
-                                                text: "se esperaba ; en la línea " + (c + p + 1),
-                                                index: c + 1
-                                        };
-                                        break
-                                }
                                 if (/(^[^\:]+$|^(\s+)?\@(keyframes|-webkit-keyframes|-moz-keyframes|-o-keyframes|media|supports|-webkit-supports|-moz-supports|-o-supports|document|-webkit-document|-moz-document|-o-document))/
                                         .test(u) && 0 !== u.length)
                                         if (/^(\s+)?\@(keyframes|-webkit-keyframes|-moz-keyframes|-o-keyframes|media|supports|-webkit-supports|-moz-supports|-o-supports|document|-webkit-document|-moz-document|-o-document)/g
@@ -2104,19 +2180,19 @@
                                                 };
                                                 break
                                         } else if (!1 === /(\/\*|\*\/)/g.test(u))
-                                        if (/^(\s+)?\@(charset|import|namespace)/.test(u)) {
-                                                d = {
-                                                        text: "regla no soportada en la línea " + (c + p + 1),
-                                                        index: c + 1
-                                                };
-                                                break
-                                        } else {
-                                                d = {
-                                                        text: "se esperaba { en la línea " + (c + p + 1),
-                                                        index: c + 1
-                                                };
-                                                break
-                                        }
+                                                if (/^(\s+)?\@(charset|import|namespace)/.test(u)) {
+                                                        d = {
+                                                                text: "regla no soportada en la línea " + (c + p + 1),
+                                                                index: c + 1
+                                                        };
+                                                        break
+                                                } else {
+                                                        d = {
+                                                                text: "se esperaba { en la línea " + (c + p + 1),
+                                                                index: c + 1
+                                                        };
+                                                        break
+                                                }
                         }
                         if (1 < g && "function-open" !== l) {
                                 d = {
@@ -2127,7 +2203,7 @@
                         }
                         if ("function-open" === l &&
                                 /^(\s+)?\@(keyframes|-webkit-keyframes|-moz-keyframes|-o-keyframes|supports|-webkit-supports|-moz-supports|-o-supports|document|-webkit-document|-moz-document|-o-document)/
-                                .test(u)) {
+                                        .test(u)) {
                                 d = {
                                         text: "regla no soportada en la línea " + (c + p + 1),
                                         index: c + 1
@@ -2145,23 +2221,23 @@
                         text: "se esperaba */ en la línea " + (c + p),
                         index: c
                 })), tn.removeClass("css-code-unvalid"), n.getSession().setAnnotations([]), d ? (tn.addClass("css-code-unvalid"), o(
-                                ".unvalid-css-error span").text(d.text), o(".unvalid-css-error").attr("data-error-index", d.index + p), n
-                        .getSession().setAnnotations([{
-                                row: d.index - 1 + p,
-                                column: 0,
-                                text: d.text,
-                                type: "error"
-                        }])) : tn.removeClass("css-error-message")
+                        ".unvalid-css-error span").text(d.text), o(".unvalid-css-error").attr("data-error-index", d.index + p), n
+                                .getSession().setAnnotations([{
+                                        row: d.index - 1 + p,
+                                        column: 0,
+                                        text: d.text,
+                                        type: "error"
+                                }])) : tn.removeClass("css-error-message")
         }
 
         function Ne(e) {
                 var t;
                 e = e.replace(/\}/g, "}\n"), e = e.replace(
                         /(^|\s|\}|\*\/)(.*?):(hover|focus|active|visited|link|checked|disabled|enabled|invalid|valid){/g,
-                        function(e) {
+                        function (e) {
                                 return t = "", -1 != e.indexOf("\n") && (e = e.replace(/\n/g, ""), t = "\n"), t + Xe(e)
                         }), e = e.replace(/\:yp-onscreen/g, ".yp_onscreen").replace(/\:yp-focus/g, ".yp_focus").replace(/\:yp-hover/g,
-                        ".yp_hover").replace(/\:yp-click/g, ".yp_click");
+                                ".yp_hover").replace(/\:yp-click/g, ".yp_click");
                 var a = new RegExp("([^-])(" + window.webkitArray.join("|") + "):(.*?);", "g");
                 return e = e.replace(a, "$1-webkit-$2:$3;\n\t$2:$3;"), e
         }
@@ -2175,12 +2251,12 @@
                 var t = Ji.find("#wyp-ui-transform-hide");
                 0 == t.length ? Ji.append(
                         "<style id='wyp-ui-transform-hide'>.wyp-con-slcd.wyp-h-trfm .wyp-selected,.wyp-h-trfm .wyp-selected-others{outline:none !important}</style>"
-                        ) : t.text(".wyp-con-slcd.wyp-h-trfm .wyp-selected,.wyp-h-trfm .wyp-selected-others{outline:none !important}")
+                ) : t.text(".wyp-con-slcd.wyp-h-trfm .wyp-selected,.wyp-h-trfm .wyp-selected-others{outline:none !important}")
         }
 
         function We(e) {
                 var t = Ji.find("#wyp-ui-transform-hide");
-                return 0 < t.length && t.text(""), !!C() && !window.ypData["wyp-force-hide-select-ui"] && "1" != on.css("opacity") && void(Ze(), on
+                return 0 < t.length && t.text(""), !!C() && !window.ypData["wyp-force-hide-select-ui"] && "1" != on.css("opacity") && void (Ze(), on
                         .stop().animate({
                                 opacity: 1
                         }, e))
@@ -2202,21 +2278,21 @@
                 if (A()) {
                         var i, n;
                         return i = 0 < o(".breakpoint-bar .breakpoint-item.focus").length ? o(".breakpoint-bar .breakpoint-item.focus").attr(
-                                        "data-breakpoint") : o("#iframe").width(), n = o(".media-control").attr("data-code"), e = "(" + n + ":" + i +
+                                "data-breakpoint") : o("#iframe").width(), n = o(".media-control").attr("data-code"), e = "(" + n + ":" + i +
                                 "px)", e
                 }
                 if (!0 == window.ypOption.smart_responsive_technology && "disable" != a && ("font-size" == t || "line-height" == t ||
-                                "letter-spacing" == t || "word-spacing" == t || "margin-left" == t || "margin-right" == t || "margin-top" == t ||
-                                "margin-bottom" == t || "padding-left" == t || "padding-right" == t || "padding-top" == t || "padding-bottom" == t ||
-                                "z-index" == t || "column-count" == t || "position" == t || "top" == t || "left" == t || "right" == t || "bottom" ==
-                                t || "width" == t || "height" == t || "min-width" == t || "min-height" == t || "max-width" == t || "max-height" == t ||
-                                "animation-name" == t || "animation-duration" == t || "animation-delay" == t || "animation-fill-mode" == t ||
-                                "transform" == t || "filter" == t || "backdrop-filter" == t || "opacity" == t || "display" == t || "cursor" == t ||
-                                "float" == t || "clear" == t || "visibility" == t || "pointer-events" == t || "overflow" == t)) {
+                        "letter-spacing" == t || "word-spacing" == t || "margin-left" == t || "margin-right" == t || "margin-top" == t ||
+                        "margin-bottom" == t || "padding-left" == t || "padding-right" == t || "padding-top" == t || "padding-bottom" == t ||
+                        "z-index" == t || "column-count" == t || "position" == t || "top" == t || "left" == t || "right" == t || "bottom" ==
+                        t || "width" == t || "height" == t || "min-width" == t || "min-height" == t || "max-width" == t || "max-height" == t ||
+                        "animation-name" == t || "animation-duration" == t || "animation-delay" == t || "animation-fill-mode" == t ||
+                        "transform" == t || "filter" == t || "backdrop-filter" == t || "opacity" == t || "display" == t || "cursor" == t ||
+                        "float" == t || "clear" == t || "visibility" == t || "pointer-events" == t || "overflow" == t)) {
                         var s = Va(t);
                         if (K(s)) return null != a && !1 != a && "disable" != a && Li("Diseño Responsivo Protegido",
                                 "El estilo se aplicó a un tamaño de pantalla específico para preservar el diseño responsivo.", "responsiveLayout"
-                                ), s
+                        ), s
                 }
                 return "desktop"
         }
@@ -2231,21 +2307,21 @@
                         i = "";
                 return ("hover" == t || "focus" == t || "active" == t || "visited" == t || "link" == t || "checked" == t || "disabled" == t ||
                         "enabled" == t || "invalid" == t || "valid" == t) && ("}" == e.charAt(0) && (a = "}"), "{" == e.slice(-1) && (i = "{"),
-                        e = e.replace(/(\{|\})/g, ""), e = e.replace(
-                                /(body)?\.yp-selector-(hover|focus|active|visited|link|checked|disabled|enabled|invalid|valid)\./g, "body."),
-                        e = e.replace(/(body)?\.yp-selector-(hover|focus|active|visited|link|checked|disabled|enabled|invalid|valid)/g, ""), e =
-                        e.replace(/:(hover|focus|active|visited|link|checked|disabled|enabled|invalid|valid)(\s+)?$/g, ""), e = Hi(e,
-                                "yp-selector-" + t), e = e.replace(/(\r|\n)/g, ""), e = a + e + i), e
+                                e = e.replace(/(\{|\})/g, ""), e = e.replace(
+                                        /(body)?\.yp-selector-(hover|focus|active|visited|link|checked|disabled|enabled|invalid|valid)\./g, "body."),
+                                e = e.replace(/(body)?\.yp-selector-(hover|focus|active|visited|link|checked|disabled|enabled|invalid|valid)/g, ""), e =
+                                e.replace(/:(hover|focus|active|visited|link|checked|disabled|enabled|invalid|valid)(\s+)?$/g, ""), e = Hi(e,
+                                        "yp-selector-" + t), e = e.replace(/(\r|\n)/g, ""), e = a + e + i), e
         }
 
         function Ve(e, t) {
                 return !0 === t ? (e = e.replace(/:nth-child\((.*?)\)/g, ".nth-child.$1."), e = e.replace(/:not\((.*?)\)/g, ".notYP$1YP"), e = e
                         .replace(/:lang\((.*?)\)/g, ".langYP$1YP"), e = e.replace(/:nth-last-child\((.*?)\)/g, ".nth-last-child.$1."), e = e
-                        .replace(/:nth-last-of-type\((.*?)\)/g, ".nth-last-of-type.$1."), e = e.replace(/:nth-of-type\((.*?)\)/g,
-                                ".nth-of-type.$1.")) : (e = e.replace(/\.nth-child\.(.*?)\./g, ":nth-child($1)"), e = e.replace(
-                        /\.notYP(.*?)YP/g, ":not($1)"), e = e.replace(/\.langYP(.*?)YP/g, ":lang($1)"), e = e.replace(
-                        /\.nth-last-child\.(.*?)\./g, ":nth-last-child($1)"), e = e.replace(/\.nth-last-of-type\.(.*?)\./g,
-                        ":nth-last-of-type($1)"), e = e.replace(/\.nth-of-type\.(.*?)\./g, ":nth-of-type($1)")), e
+                                .replace(/:nth-last-of-type\((.*?)\)/g, ".nth-last-of-type.$1."), e = e.replace(/:nth-of-type\((.*?)\)/g,
+                                        ".nth-of-type.$1.")) : (e = e.replace(/\.nth-child\.(.*?)\./g, ":nth-child($1)"), e = e.replace(
+                                                /\.notYP(.*?)YP/g, ":not($1)"), e = e.replace(/\.langYP(.*?)YP/g, ":lang($1)"), e = e.replace(
+                                                        /\.nth-last-child\.(.*?)\./g, ":nth-last-child($1)"), e = e.replace(/\.nth-last-of-type\.(.*?)\./g,
+                                                                ":nth-last-of-type($1)"), e = e.replace(/\.nth-of-type\.(.*?)\./g, ":nth-of-type($1)")), e
         }
 
         function Ue(e, t, a, i) {
@@ -2265,7 +2341,7 @@
                         /\}\s+/g, "}"), t = t.replace(/\s+\}/g, "}").replace(/\{\s+/g, "{"), t = ka(t);
                 var a = t;
                 if (t = t.replace(/(\/\*)(.*?)\*\/(\s+)?/g, ""), t = t.replace(/@?([a-zA-Z0-9_-]+)?keyframes(.*?)\}\}/g, "").replace(
-                                /@(-webkit-|-moz-|-o-)?(supports|document)(.*?)\}\}/g, ""), "desktop" != e) {
+                        /@(-webkit-|-moz-|-o-)?(supports|document)(.*?)\}\}/g, ""), "desktop" != e) {
                         var n = o.trim(e.replace(/\)/g, "\\)").replace(/\(/g, "\\(")),
                                 s = new RegExp(n + "(.*?)}}", "g"),
                                 r = new RegExp(n, "g");
@@ -2287,9 +2363,9 @@
                                 var h = t.match(new RegExp("}" + f + "{(.*?)}", "g"));
                                 if (p = Ve(_i(p), !1), null !== h && "" != h) {
                                         h = h.toString().match(/\{(.*?)\}/g).toString().replace(/\}\,\{/g, ";").replace(/\{/g, "").replace(/\}/g, "")
-                                                .replace(/\;\;/g, ";"), h = h.replace(/\((.*?)\)|\"(.*?)\"/g, function(e) {
+                                                .replace(/\;\;/g, ";"), h = h.replace(/\((.*?)\)|\"(.*?)\"/g, function (e) {
                                                         return e.replace(/\;/g, "YxkHNXdP")
-                                                }), h = h.replace(/\((.*?)\)|\"(.*?)\"/g, function(e) {
+                                                }), h = h.replace(/\((.*?)\)|\"(.*?)\"/g, function (e) {
                                                         return e.replace(/\:/g, "HXImiddP")
                                                 }), h = h.split(";");
                                         for (var y = 0, w, v, b; y < h.length; y++) w = o.trim(h[y]).replace(/YxkHNXdP/g, ";").replace(/HXImiddP/g,
@@ -2304,7 +2380,7 @@
                 if ("disable" != a && "none" != a && C() && !1 === T()) {
                         var r = _();
                         if (!1 === o("#animation-duration-group").hasClass("hidden-option") && !1 === o("#animation-delay-group").hasClass(
-                                        "hidden-option")) {
+                                "hidden-option")) {
                                 var l = r.css("animationDuration").replace(/[^0-9.,]/g, ""),
                                         d = r.css("animationDelay").replace(/[^0-9.,]/g, "");
                                 xi(e, !1, !1, !0, !0) == _a().trim() && ("0" == l && (l = 1), tt(e, "animation-duration", l + "s", i, n, s), 0 > d && (
@@ -2316,10 +2392,10 @@
                 }
                 "bounce" == a ? tt(e, "transform-origin", "center bottom", i, n, s) : "swing" == a ? tt(e, "transform-origin", "top center", i, n, s) :
                         "jello" == a ? tt(e, "transform-origin", "center", i, n, s) : tt(e, "transform-origin", "disable", i, n, s), "lightSpeedIn" ==
-                        a || "heartBeat" == a || "headShake" == a ? tt(e, "animation-timing-function", "ease-out", i, n, s) : "lightSpeedOut" == a ? tt(
-                                e, "animation-timing-function", "ease-in", i, n, s) : tt(e, "animation-timing-function", "disable", i, n, s), "flip" ==
-                        a || "flipInX" == a || "flipInY" == a || "flipOutX" == a || "flipOutY" == a ? tt(e, "backface-visibility", "visible", i, n, s) :
-                        tt(e, "backface-visibility", "disable", i, n, s)
+                                a || "heartBeat" == a || "headShake" == a ? tt(e, "animation-timing-function", "ease-out", i, n, s) : "lightSpeedOut" == a ? tt(
+                                        e, "animation-timing-function", "ease-in", i, n, s) : tt(e, "animation-timing-function", "disable", i, n, s), "flip" ==
+                                                a || "flipInX" == a || "flipInY" == a || "flipOutX" == a || "flipOutY" == a ? tt(e, "backface-visibility", "visible", i, n, s) :
+                                tt(e, "backface-visibility", "disable", i, n, s)
         }
 
         function Ge(e, t) {
@@ -2336,18 +2412,18 @@
                         /yp-selector-active/g.test(e) == /yp-selector-active/g.test(t) && /yp-selector-visited/g.test(e) == /yp-selector-visited/g.test(
                                 t) && /yp-selector-link/g.test(e) == /yp-selector-link/g.test(t) && /yp-selector-checked/g.test(e) ==
                         /yp-selector-checked/g.test(t) && /yp-selector-disabled/g.test(e) == /yp-selector-disabled/g.test(t) && /yp-selector-enabled/g
-                        .test(e) == /yp-selector-enabled/g.test(t) && /yp-selector-invalid/g.test(e) == /yp-selector-invalid/g.test(t) &&
+                                .test(e) == /yp-selector-enabled/g.test(t) && /yp-selector-invalid/g.test(e) == /yp-selector-invalid/g.test(t) &&
                         /yp-selector-valid/g.test(e) == /yp-selector-valid/g.test(t) && /wyp-scene-1/g.test(e) == /wyp-scene-1/g.test(t) &&
                         /wyp-scene-2/g.test(e) == /wyp-scene-2/g.test(t) && /wyp-scene-3/g.test(e) == /wyp-scene-3/g.test(t) && /wyp-scene-4/g.test(
-                        e) == /wyp-scene-4/g.test(t) && /wyp-scene-5/g.test(e) == /wyp-scene-5/g.test(t) && /wyp-scene-6/g.test(e) == /wyp-scene-6/g
-                        .test(t) && /wyp-selected/g.test(e) == /wyp-selected/g.test(t) && /yp(-|_)onscreen/g.test(e) == /yp(-|_)onscreen/g.test(t) &&
+                                e) == /wyp-scene-4/g.test(t) && /wyp-scene-5/g.test(e) == /wyp-scene-5/g.test(t) && /wyp-scene-6/g.test(e) == /wyp-scene-6/g
+                                        .test(t) && /wyp-selected/g.test(e) == /wyp-selected/g.test(t) && /yp(-|_)onscreen/g.test(e) == /yp(-|_)onscreen/g.test(t) &&
                         /yp(-|_)hover/g.test(e) == /yp(-|_)hover/g.test(t) && /yp(-|_)focus/g.test(e) == /yp(-|_)focus/g.test(t) && /yp(-|_)click/g
-                        .test(e) == /yp(-|_)click/g.test(t) && /:active/g.test(e) == /:active/g.test(t) && /:checked/g.test(e) == /:checked/g.test(t) &&
+                                .test(e) == /yp(-|_)click/g.test(t) && /:active/g.test(e) == /:active/g.test(t) && /:checked/g.test(e) == /:checked/g.test(t) &&
                         /:disabled/g.test(e) == /:disabled/g.test(t) && /:empty/g.test(e) == /:empty/g.test(t) && /:enabled/g.test(e) == /:enabled/g
-                        .test(t) && /:hover/g.test(e) == /:hover/g.test(t) && /:focus/g.test(e) == /:focus/g.test(t) && /:in-range/g.test(e) ==
+                                .test(t) && /:hover/g.test(e) == /:hover/g.test(t) && /:focus/g.test(e) == /:focus/g.test(t) && /:in-range/g.test(e) ==
                         /:in-range/g.test(t) && /:invalid/g.test(e) == /:invalid/g.test(t) && /:lang/g.test(e) == /:lang/g.test(t) && /:link/g.test(
-                        e) == /:link/g.test(t) && /:optional/g.test(e) == /:optional/g.test(t) && /:out-of-range/g.test(e) == /:out-of-range/g.test(
-                        t) && /:valid/g.test(e) == /:valid/g.test(t) && /:visited/g.test(e) == /:visited/g.test(t) && /body\.logged-in/g.test(e) ==
+                                e) == /:link/g.test(t) && /:optional/g.test(e) == /:optional/g.test(t) && /:out-of-range/g.test(e) == /:out-of-range/g.test(
+                                        t) && /:valid/g.test(e) == /:valid/g.test(t) && /:visited/g.test(e) == /:visited/g.test(t) && /body\.logged-in/g.test(e) ==
                         /body\.logged-in/g.test(t) && /body\.non-logged-in/g.test(e) == /body\.non-logged-in/g.test(t)
         }
 
@@ -2358,25 +2434,25 @@
         function Je(e) {
                 /^margin-(top|right|bottom|left)/gi.test(e) ? o("#spacing-type-margin").addClass("type-has-change") :
                         /^padding-(top|right|bottom|left)/gi.test(e) ? o("#spacing-type-padding").addClass("type-has-change") :
-                        /^(animation-name|animation-duration|animation-delay|animation-timing-function|animation-fill-mode)/gi.test(e) ? o(
-                                "#motion-type-animation").addClass("type-has-change") :
-                        /^(transition-property|transition-duration|transition-timing-function)/gi.test(e) ? o("#motion-type-transition").addClass(
-                                "type-has-change") : /^border-top-(width|color|style)/gi.test(e) ? o("#border-type-top").addClass("type-has-change") :
-                        /^border-right-(width|color|style)/gi.test(e) ? o("#border-type-right").addClass("type-has-change") :
-                        /^border-bottom-(width|color|style)/gi.test(e) ? o("#border-type-bottom").addClass("type-has-change") :
-                        /^border-left-(width|color|style)/gi.test(e) ? o("#border-type-left").addClass("type-has-change") :
-                        /^border-(width|color|style)/gi.test(e) ? o("#border-type-all").addClass("type-has-change") :
-                        /^(translate-x-transform|translate-y-transform)$/gi.test(e) ? o("#transform-type-move").addClass("type-has-change") :
-                        /^(rotatex-transform|rotatey-transform|rotatez-transform)$/gi.test(e) ? o("#transform-type-rotate").addClass(
-                        "type-has-change") : /^(skew-x-transform|skew-y-transform)$/gi.test(e) ? o("#transform-type-skew").addClass("type-has-change") :
-                        /^(scale-transform|perspective)$/gi.test(e) ? o("#transform-type-extra").addClass("type-has-change") :
-                        /^(blur-filter|grayscale-filter|invert-filter|sepia-filter)$/gi.test(e) ? o("#filter-type-color-effects").addClass(
-                                "type-has-change") : /^(brightness-filter|contrast-filter|hue-rotate-filter|saturate-filter)$/gi.test(e) ? o(
-                                "#filter-type-color-adjustment").addClass("type-has-change") :
-                        /^(background-color|background-image|background-size|background-blend-mode|background-attachment|background-position-x|background-position-y|background-repeat|background-clip)$/gi
-                        .test(e) ? o("#background-type-background").addClass("type-has-change") :
-                        /^(blur-backdrop-filter|grayscale-backdrop-filter|invert-backdrop-filter|sepia-backdrop-filter|brightness-backdrop-filter|contrast-backdrop-filter|hue-rotate-backdrop-filter|saturate-backdrop-filter)$/gi
-                        .test(e) && o("#background-type-filter").addClass("type-has-change")
+                                /^(animation-name|animation-duration|animation-delay|animation-timing-function|animation-fill-mode)/gi.test(e) ? o(
+                                        "#motion-type-animation").addClass("type-has-change") :
+                                        /^(transition-property|transition-duration|transition-timing-function)/gi.test(e) ? o("#motion-type-transition").addClass(
+                                                "type-has-change") : /^border-top-(width|color|style)/gi.test(e) ? o("#border-type-top").addClass("type-has-change") :
+                                                /^border-right-(width|color|style)/gi.test(e) ? o("#border-type-right").addClass("type-has-change") :
+                                                        /^border-bottom-(width|color|style)/gi.test(e) ? o("#border-type-bottom").addClass("type-has-change") :
+                                                                /^border-left-(width|color|style)/gi.test(e) ? o("#border-type-left").addClass("type-has-change") :
+                                                                        /^border-(width|color|style)/gi.test(e) ? o("#border-type-all").addClass("type-has-change") :
+                                                                                /^(translate-x-transform|translate-y-transform)$/gi.test(e) ? o("#transform-type-move").addClass("type-has-change") :
+                                                                                        /^(rotatex-transform|rotatey-transform|rotatez-transform)$/gi.test(e) ? o("#transform-type-rotate").addClass(
+                                                                                                "type-has-change") : /^(skew-x-transform|skew-y-transform)$/gi.test(e) ? o("#transform-type-skew").addClass("type-has-change") :
+                                                                                                /^(scale-transform|perspective)$/gi.test(e) ? o("#transform-type-extra").addClass("type-has-change") :
+                                                                                                        /^(blur-filter|grayscale-filter|invert-filter|sepia-filter)$/gi.test(e) ? o("#filter-type-color-effects").addClass(
+                                                                                                                "type-has-change") : /^(brightness-filter|contrast-filter|hue-rotate-filter|saturate-filter)$/gi.test(e) ? o(
+                                                                                                                        "#filter-type-color-adjustment").addClass("type-has-change") :
+                                                                                                                /^(background-color|background-image|background-size|background-blend-mode|background-attachment|background-position-x|background-position-y|background-repeat|background-clip)$/gi
+                                                                                                                        .test(e) ? o("#background-type-background").addClass("type-has-change") :
+                                                                                                                        /^(blur-backdrop-filter|grayscale-backdrop-filter|invert-backdrop-filter|sepia-backdrop-filter|brightness-backdrop-filter|contrast-backdrop-filter|hue-rotate-backdrop-filter|saturate-backdrop-filter)$/gi
+                                                                                                                                .test(e) && o("#background-type-filter").addClass("type-has-change")
         }
 
         function Qe(e) {
@@ -2416,51 +2492,51 @@
                 if (s = at(s, l), "height" == l || "width" == l) {
                         var z = mi(o("#min-" + l + "-value").val()),
                                 O = o("#min-" + l + "-after").val();
-                        parseFloat(d) < parseFloat(z) && f == O && (tt(s, "min-" + l, d, f, y, w, v), setTimeout(function() {
+                        parseFloat(d) < parseFloat(z) && f == O && (tt(s, "min-" + l, d, f, y, w, v), setTimeout(function () {
                                 var e = _a();
-                                o.each(["min-" + l], function(t, a) {
+                                o.each(["min-" + l], function (t, a) {
                                         pa(a, e)
                                 })
                         }, 50))
                 }
                 if (!0 === S() && -1 != l.indexOf("animation")) return !1;
                 if ("disable" != d && "a" != d && !0 == window.ypOption.append_auto_comments && Ci(s, null), "font-family" == l && "disable" == d && tt(
-                                null, "--google-webfont", "disable"), C() && ("background-clip" == l && "text" == d && (window.lastTextColor = da(
-                                        "color", b), tt(s, "color", "transparent", "", y, w, v)), "background-clip" == l && "text" != d && null !=
+                        null, "--google-webfont", "disable"), C() && ("background-clip" == l && "text" == d && (window.lastTextColor = da(
+                                "color", b), tt(s, "color", "transparent", "", y, w, v)), "background-clip" == l && "text" != d && null !=
                                 window.lastTextColor)) {
                         var D = da("color", b);
                         ("transparent" == D || "rgba(0, 0, 0, 0)" == D || "rgba(0,0,0,0)" == D) && tt(s, "color", window.lastTextColor, "", y, w, v)
                 }
                 if ("background-clip" == l && "text" != d && null == window.lastTextColor && tt(s, "color", "disable", "", y, w, v), "display" == l && (
-                                tn.removeClass("wyp-flex-container wyp-grid-element"), ("flex" == d || "inline-flex" == d) && tn.addClass(
-                                        "wyp-flex-container"), ("grid" == d || "inline-grid" == d) && tn.addClass("wyp-grid-element"), setTimeout(
-                                        function() {
+                        tn.removeClass("wyp-flex-container wyp-grid-element"), ("flex" == d || "inline-flex" == d) && tn.addClass(
+                                "wyp-flex-container"), ("grid" == d || "inline-grid" == d) && tn.addClass("wyp-grid-element"), setTimeout(
+                                        function () {
                                                 o.throttle(Be(), 32)
                                         }, window.YellowDelay)), "border-width" == l) {
                         var L = _a();
-                        o.each(["border-top-width", "border-left-width", "border-right-width", "border-bottom-width"], function(e, t) {
+                        o.each(["border-top-width", "border-left-width", "border-right-width", "border-bottom-width"], function (e, t) {
                                 pa(t, L)
                         })
                 }
                 if ("border-color" == l) {
                         var L = _a();
-                        o.each(["border-top-color", "border-left-color", "border-right-color", "border-bottom-color"], function(e, t) {
+                        o.each(["border-top-color", "border-left-color", "border-right-color", "border-bottom-color"], function (e, t) {
                                 pa(t, L)
                         })
                 }
                 if ("border-style" == l) {
                         var L = _a();
-                        o.each(["border-top-style", "border-left-style", "border-right-style", "border-bottom-style"], function(e, t) {
+                        o.each(["border-top-style", "border-left-style", "border-right-style", "border-bottom-style"], function (e, t) {
                                 pa(t, L)
                         })
                 } - 1 != l.indexOf("border-") && -1 != l.indexOf("-style") && "border-style" != l && pa("border-style"), -1 != l.indexOf("border-") && -
                         1 != l.indexOf("-color") && "border-color" != l && pa("border-color"), -1 != l.indexOf("border-") && -1 != l.indexOf(
-                        "-width") && "border-width" != l && pa("border-width");
+                                "-width") && "border-width" != l && pa("border-width");
                 var B, M, Z;
                 if ("animation-name" == l && !1 === T()) {
                         var P = 1;
                         if (("none" == d || "disable" == d) && (P = 0), -1 != d.indexOf(",") && (P = d.split(",").length), ("disable" == d || "none" ==
-                                        d) && o(".anim-player-icon").removeClass("icon-controls-pause").addClass("icon-controls-play"), "none" != d &&
+                                d) && o(".anim-player-icon").removeClass("icon-controls-pause").addClass("icon-controls-play"), "none" != d &&
                                 "disable" != d && o(".anim-player-icon").removeClass("icon-controls-play").addClass("icon-controls-pause"), C()) {
                                 var R = b.css("animation-duration"),
                                         I = R.split(","),
@@ -2483,24 +2559,24 @@
                         }
                 }
                 if (("animation-name" == l || "animation-play" == l || "animation-duration" == l) && !1 === T() && "none" != d && "disable" != d &&
-                C()) {
+                        C()) {
                         B = b.css("animation-duration"), M = b.css("animation-delay");
                         var F = ft(B, M);
                         M = !1 === F ? J(M) ? 0 : parseFloat(Wt(M)) : parseFloat(F), B = J(B) ? 1e3 : parseFloat(Wt(B));
                         var j = M + B;
                         0 === j && (j = 1e3), j += 100, window.ypData["wyp-force-hide-select-ui"] = !0, Ji.addClass("wyp-hid-bor-n"), Yi(), window
-                                .animationTimer1 = setTimeout(function() {
+                                .animationTimer1 = setTimeout(function () {
                                         window.ypData["wyp-force-hide-select-ui"] = void 0, Ji.removeClass("wyp-hid-bor-n"), Ni(), Ze(), !1 ==
-                                                window.ypData["wyp-if-movleav"] && setTimeout(function() {
+                                                window.ypData["wyp-if-movleav"] && setTimeout(function () {
                                                         We(200)
                                                 }, 300), o(".anim-player-icon").removeClass("icon-controls-pause").addClass(
                                                         "icon-controls-play")
                                 }, j)
                 }
                 if (("list-style-image" == l || "background-image" == l) && "disable" != d && "none" != d && (-1 == d.indexOf("gradient(") &&
-                                "inherit" != d && "initial" != d && (d = d.replace(/(\"|\'|url\(|\))/gi, "")), "" == d ? d = "disable" : -1 == d
+                        "inherit" != d && "initial" != d && (d = d.replace(/(\"|\'|url\(|\))/gi, "")), "" == d ? d = "disable" : -1 == d
                                 .indexOf("gradient(") && "inherit" != d && "initial" != d && (d = "url(\"" + d + "\")")), ("top" == l || "bottom" ==
-                                l || "left" == l || "right" == l) && "disable" != d && C()) {
+                                        l || "left" == l || "right" == l) && "disable" != d && C()) {
                         var X = da("position", b);
                         "static" == X && (tt(s, "position", "relative", "", y, w, v), pa("position"))
                 }
@@ -2513,14 +2589,14 @@
                         G = a(w, !1);
                         var Q;
                         if (null == v && (v = c(G, "[selector=" + gi(s) + "][rule=" + l + "][msize=" + y + "]")), "a" != l && (Q = p(G,
-                                        "[selector=YPtoAddBreakpoint][msize=" + y + "]"), 0 < Q.length && r(u(G,
+                                "[selector=YPtoAddBreakpoint][msize=" + y + "]"), 0 < Q.length && r(u(G,
                                         "[selector=YPtoAddBreakpoint][msize=" + y + "]"), w, x)), Q = p(G, "[selector=" + gi(s) + "][rule=" + l +
-                                        "][msize=" + y + "]"), 0 < Q.length) {
+                                                "][msize=" + y + "]"), 0 < Q.length) {
                                 if (Vt(Q[0]) == d || Vt(Q[0]) == d + f) return !1;
                                 r(u(G, "[selector=" + gi(s) + "][rule=" + l + "][msize=" + y + "]"), w, x)
                         }
                         if (q = c(G, "[selector=" + gi(s) + "][rule=" + h(l) + "][msize=" + y + "]"), null != q && (v = q + 1), Q = p(G, "[selector=" +
-                                        gi(s) + "][rule=" + h(l) + "][msize=" + y + "]"), 0 < Q.length) {
+                                gi(s) + "][rule=" + h(l) + "][msize=" + y + "]"), 0 < Q.length) {
                                 if (Vt(Q[0]) == d || Vt(Q[0]) == d + f) return !1;
                                 r(u(G, "[selector=" + gi(s) + "][rule=" + h(l) + "][msize=" + y + "]"), w)
                         }
@@ -2541,19 +2617,19 @@
                                 var ie = parseInt(tn.attr("data-anim-scene").replace(/scene-/g, "")) + 1;
                                 for (Q.remove(), K = ie; 7 > K; K++)(0 == o(".anim-bar .scenes .scene-" + K).length || !0 == o(
                                         ".anim-bar .scenes .scene-" + K).hasClass("scene-no-click-yet")) && Gi.find("#wyp-anim-scenes #scene-" +
-                                        K + " .scenes-" + gi(l) + "-style").remove()
+                                                K + " .scenes-" + gi(l) + "-style").remove()
                         }
                 }
                 if ("--google-webfont" == l && "no-include" != d) return !1;
                 if ("disable" != d && "" != d && "undefined" != d && null !== d && -1 != window.webkitArray.indexOf(l) && tt(s, "-webkit-" + l, d, f, y,
-                                w, q), ("flex-grow" == k || "flex-shrink" == k || "opacity" == k || "blur-filter" == k || "grayscale-filter" == k ||
+                        w, q), ("flex-grow" == k || "flex-shrink" == k || "opacity" == k || "blur-filter" == k || "grayscale-filter" == k ||
                                 "invert-filter" == k || "brightness-filter" == k || "z-index" == k || "column-count" == k || "contrast-filter" == k ||
                                 "hue-rotate-filter" == k || "saturate-filter" == k || "sepia-filter" == k || -1 != k.indexOf("-transform") ||
                                 "blur-backdrop-filter" == k || "grayscale-backdrop-filter" == k || "invert-backdrop-filter" == k ||
                                 "sepia-backdrop-filter" == k || "brightness-backdrop-filter" == k || "contrast-backdrop-filter" == k ||
                                 "hue-rotate-backdrop-filter" == k || "saturate-backdrop-filter" == k) && "text-transform" != k && ("disable" != d && (
-                                d = mi(d)), f = ""), "blur-filter" == l || "grayscale-filter" == l || "invert-filter" == l || "brightness-filter" ==
-                        l || "contrast-filter" == l || "hue-rotate-filter" == l || "saturate-filter" == l || "sepia-filter" == l) {
+                                        d = mi(d)), f = ""), "blur-filter" == l || "grayscale-filter" == l || "invert-filter" == l || "brightness-filter" ==
+                                        l || "contrast-filter" == l || "hue-rotate-filter" == l || "saturate-filter" == l || "sepia-filter" == l) {
                         var ne = vt(l, d);
                         return tt(s, "filter", ne, "", y, w, v), !1
                 }
@@ -2582,8 +2658,8 @@
                                 pe, ce;
                         for (Z = 0; Z < le.length; Z++) pe = /\[selector\=(.*?)\]/g.exec(le[Z])[1], ce = Ut(le[Z]), pe == gi(de + ".yp_onscreen") && (
                                 G = u(G, "[selector=" + gi(ce) + "][msize=" + y + "]")), pe == gi(de + ".yp_hover") && (G = u(G, "[selector=" +
-                                gi(ce) + "][msize=" + y + "]")), pe == gi(de + ".yp_click") && (G = u(G, "[selector=" + gi(ce) + "][msize=" +
-                                y + "]")), pe == gi(de + ".yp_focus") && (G = u(G, "[selector=" + gi(ce) + "][msize=" + y + "]"));
+                                        gi(ce) + "][msize=" + y + "]")), pe == gi(de + ".yp_click") && (G = u(G, "[selector=" + gi(ce) + "][msize=" +
+                                                y + "]")), pe == gi(de + ".yp_focus") && (G = u(G, "[selector=" + gi(ce) + "][msize=" + y + "]"));
                         return r(G, w), "none" != o("#wyp-animation-name").val() && tt(s, "animation-name", o("#wyp-animation-name").val(), f, y, w, v),
                                 !1
                 }
@@ -2593,32 +2669,32 @@
                         if (!0 === S() && "position" != l) {
                                 Gi.find("#wyp-anim-scenes #" + gi(Qi.attr("data-anim-scene") + x)).remove(), Gi.find("#wyp-anim-scenes #" + Qi.attr(
                                         "data-anim-scene") + "").append("<style data-rule=\"" + x + "\" class=\"style-" + Qi.attr(
-                                        "data-anim-scene") + " scenes-" + gi(x) + "-style\">" + s + "{" + x + ":" + ue + "}</style>");
+                                                "data-anim-scene") + " scenes-" + gi(x) + "-style\">" + s + "{" + x + ":" + ue + "}</style>");
                                 var me = 0,
                                         fe, ge;
                                 for (K = parseInt(Qi.attr("data-anim-scene").replace("scene-", "")) + 1; 6 >= K; K++) me = "scene-" + K, fe = Gi.find(
                                         "#wyp-anim-scenes #" + me + " .scenes-" + gi(x) + "-style"), (0 == fe.length || fe.hasClass(
-                                        "dynamic-generated-scene")) && (ge = s.replace(/body\.wyp-scene-[0-9]/g, "body.wyp-scene-" + K), Gi
-                                        .find("#wyp-anim-scenes #" + me + " style[data-rule='" + x + "']").remove(), Gi.find(
-                                                "#wyp-anim-scenes #" + me + "").append("<style data-rule=\"" + x +
-                                                "\" class=\"dynamic-generated-scene style-" + me + " scenes-" + gi(x) + "-style\">" + ge + "{" +
-                                                x + ":" + ue + "}</style>"))
+                                                "dynamic-generated-scene")) && (ge = s.replace(/body\.wyp-scene-[0-9]/g, "body.wyp-scene-" + K), Gi
+                                                        .find("#wyp-anim-scenes #" + me + " style[data-rule='" + x + "']").remove(), Gi.find(
+                                                                "#wyp-anim-scenes #" + me + "").append("<style data-rule=\"" + x +
+                                                                        "\" class=\"dynamic-generated-scene style-" + me + " scenes-" + gi(x) + "-style\">" + ge + "{" +
+                                                                        x + ":" + ue + "}</style>"))
                         } else r(m(a(w, !1), V + s + "{" + x + ":" + ue + "}" + U, v), w, x);
                         Ze()
                 }
                 if (null != window.lastEditID && (A() && "desktop" != y && (o("#" + window.lastEditID + "-group").addClass("reset-enable"), Je(window
-                                        .lastEditID)), !1 == A() && "desktop" == y && (o("#" + window.lastEditID + "-group").addClass("reset-enable"),
-                                        Je(window.lastEditID)), -1 == window.lastEditID.indexOf("box-shadow") && o("#" + window.lastEditID + "-group")
-                                .parents("li").find("h3").addClass("wyp-group-edited"), window.lastEditID = null), S()) return !1;
+                        .lastEditID)), !1 == A() && "desktop" == y && (o("#" + window.lastEditID + "-group").addClass("reset-enable"),
+                                Je(window.lastEditID)), -1 == window.lastEditID.indexOf("box-shadow") && o("#" + window.lastEditID + "-group")
+                                        .parents("li").find("h3").addClass("wyp-group-edited"), window.lastEditID = null), S()) return !1;
                 if (window.ypData["wyp-animate-manager-mode"]) return !1;
                 if ("a" == l) return !1;
                 if ("--google-webfont" == l || "--animation-trigger-repeat" == l) return !1;
                 if (Ji.hasClass("wyp-wf-on") && C() && ($ = qt(x)[0], ("color" == x || "background-color" == x || "background-image" == x ||
-                                "box-shadow" == $ || "border-color" == x || "text-shadow" == x || -1 != $.indexOf("-radius") || "filter" == $ ||
-                                "backdrop-filter" == $) && b.addClass("wyp-no-wf")), window.editedByReview) return !1;
+                        "box-shadow" == $ || "border-color" == x || "text-shadow" == x || -1 != $.indexOf("-radius") || "filter" == $ ||
+                        "backdrop-filter" == $) && b.addClass("wyp-no-wf")), window.editedByReview) return !1;
                 if (-1 == l.indexOf("-webkit-") && -1 == l.indexOf("-moz-") && -1 == l.indexOf("-o-")) {
                         var he = nt(null, x, ue);
-                        he.always(function(e) {
+                        he.always(function (e) {
                                 !1 == e && Ie(s, l, d, f, y, w, v)
                         })
                 }
@@ -2626,16 +2702,16 @@
 
         function at(e, t) {
                 if (!0 === S() && "position" != t ? (e = o.trim(e.replace(/(body)?\.wyp-scene-[0-9]/g, "")), e = Hi(e, "wyp-" + Qi.attr(
-                                "data-anim-scene"))) : e = o.trim(e.replace(/(body)?\.wyp-scene-[0-9]/g, "")), !1 === tn.hasClass(
+                        "data-anim-scene"))) : e = o.trim(e.replace(/(body)?\.wyp-scene-[0-9]/g, "")), !1 === tn.hasClass(
                                 "process-by-code-editor") && !1 === T() && ("animation-name" == t || "animation-duration" == t || "animation-delay" ==
-                                t)) {
+                                        t)) {
                         var a = e;
                         e = e.replace(/(\.|\:)(yp(-|_)onscreen|yp(-|_)hover|yp(-|_)focus|yp(-|_)click)/g, "");
                         var i = "";
                         0 < o("#wyp-animation-play").length && 0 < o("#wyp-animation-play").val().length ? i = "." + o("#wyp-animation-play").val() : !
                                 0 == /(\.|\:)(yp(-|_)onscreen|yp(-|_)hover|yp(-|_)focus|yp(-|_)click)/g.test(a) ? /(\.|\:)yp(-|_)onscreen/g.test(a) ?
                                 i = ".yp_onscreen" : /(\.|\:)yp(-|_)hover/g.test(a) ? i = ".yp_hover" : /(\.|\:)yp(-|_)focus/g.test(a) ? i =
-                                ".yp_focus" : /(\.|\:)yp(-|_)click/g.test(a) && (i = ".yp_click") : i = ".yp_onscreen";
+                                        ".yp_focus" : /(\.|\:)yp(-|_)click/g.test(a) && (i = ".yp_click") : i = ".yp_onscreen";
                         var n = e.split(":");
                         if (0 < n.length) {
                                 for (var s = "", r = 0; r < n.length - 1; r++) s += n[r];
@@ -2671,42 +2747,42 @@
                                 " !important;visibility:hidden !important;position:absolute !important;'></div>");
                 n.after(r);
                 var l = jQuery.Deferred();
-                return setTimeout(function() {
+                return setTimeout(function () {
                         !1 === CSS.supports(t, a) && !1 === CSS.supports("-webkit-" + t, a) && (p = !0, Gi.find("#wyp-fake-test-dom")
                                 .remove(), Ji.removeClass("wyp-imp-chk"), n.removeClass("wyp-no-wf"), !1 != s && null != s ? n
-                                .attr("style", s) : n.removeAttr("style"), l.resolve(p), Li("Algo salió mal",
-                                        "El estilo se aplicó, pero tu navegador no lo soporta o la sintaxis no es válida.",
-                                        "browserSupport"));
+                                        .attr("style", s) : n.removeAttr("style"), l.resolve(p), Li("Algo salió mal",
+                                                "El estilo se aplicó, pero tu navegador no lo soporta o la sintaxis no es válida.",
+                                                "browserSupport"));
                         var i = n.css(t),
                                 d = r.css(t),
                                 p = !1;
                         if (J(i) && (p = !1, Gi.find("#wyp-fake-test-dom").remove(), Ji.removeClass("wyp-imp-chk"), n.removeClass(
-                                                "wyp-no-wf"), !1 != s && null != s ? n.attr("style", s) : n.removeAttr("style"), l
+                                "wyp-no-wf"), !1 != s && null != s ? n.attr("style", s) : n.removeAttr("style"), l
                                         .resolve(p)), i == d && (p = !0), !1 === p && o.trim(a).toLowerCase() == o.trim(i)
-                        .toLowerCase() && (p = !0), !p) {
+                                                .toLowerCase() && (p = !0), !p) {
                                 var c = a.replace(/(\'|\")/g, ""),
                                         u = i.replace(/(\'|\")/g, "");
-                                c = c.replace(/\,\s+/g, ","), u = u.replace(/\,\s+/g, ","), c = c.replace(/(\d+)(\.\d+)/g, function(e) {
+                                c = c.replace(/\,\s+/g, ","), u = u.replace(/\,\s+/g, ","), c = c.replace(/(\d+)(\.\d+)/g, function (e) {
                                         return parseFloat(e).toFixed(2)
-                                }), u = u.replace(/(\d+)(\.\d+)/g, function(e) {
+                                }), u = u.replace(/(\d+)(\.\d+)/g, function (e) {
                                         return parseFloat(e).toFixed(2)
                                 }), u == c && (p = !0)
                         }
                         /\d\%/g.test(a) && /(background-image|background-position-(x|y))/g.test(t) && (p = !0), p && Gi.find(e).each(
-                                function(e) {
+                                function (e) {
                                         var a = o(this);
                                         /animation-/g.test(t) && a.addClass("yp_onscreen yp_hover yp_click yp_focus");
                                         var n = a.css(t);
                                         return J(n) || 20 < e ? (/animation-/g.test(t) && a.removeClass(
                                                 "yp_onscreen yp_hover yp_click yp_focus"), !0) : i == n ? void 0 : (
-                                                p = !1, !1)
+                                                        p = !1, !1)
                                 }), Gi.find("#wyp-fake-test-dom").remove(), Ji.removeClass("wyp-imp-chk"), n.removeClass(
-                                "wyp-no-wf"), !1 != s && null != s ? n.attr("style", s) : n.removeAttr("style"), l.resolve(p)
+                                        "wyp-no-wf"), !1 != s && null != s ? n.attr("style", s) : n.removeAttr("style"), l.resolve(p)
                 }, window.YellowDelay), l.promise()
         }
 
         function st(e) {
-                clearTimeout(window.relaxView), sn.extra.find(".wyp-el-viewer-relax-opacity").remove(), e.each(function(e) {
+                clearTimeout(window.relaxView), sn.extra.find(".wyp-el-viewer-relax-opacity").remove(), e.each(function (e) {
                         var a = o(this),
                                 i = a.get(0);
                         if (!J(i)) {
@@ -2731,7 +2807,7 @@
                                         "border-top-width": p,
                                         "border-bottom-width": u,
                                         transform: "translate3d(" + t + "px, " + f + "px, 0px)"
-                                }), setTimeout(function() {
+                                }), setTimeout(function () {
                                         l && 0 < l.length && l.remove()
                                 }, 1e4)
                         }
@@ -2742,7 +2818,7 @@
                 var a = t.data("px").split(",");
                 return ("%" == e || "vw" == e || "vh" == e) && (a = t.data("pc").split(",")), ("em" == e || "rem" == e || "ex" == e || "cm" == e ||
                         "in" == e || "pc" == e) && (a = t.data("em").split(",")), "s" == e && (a = t.data("em").split(",")), "ms" == e && (a = t
-                        .data("em").split(","), a[0] = parseInt(1e3 * a[0]), a[1] = parseInt(1e3 * a[1])), a
+                                .data("em").split(","), a[0] = parseInt(1e3 * a[0]), a[1] = parseInt(1e3 * a[1])), a
         }
 
         function rt(e, t) {
@@ -2754,24 +2830,24 @@
                 "" != r && "no-defined" != r && s.push(r);
                 for (var l = [], d = 0, p; d < s.length; d++) p = {}, p.value = s[d], p.label = s[d], l.push(p);
                 o("#" + e + "-group .css-un").autocomplete({
-                        source: function(e, t) {
+                        source: function (e, t) {
                                 t(o.ui.autocomplete.filter(l, ""))
                         },
-                        open: function() {
+                        open: function () {
                                 var t = o(this);
                                 null == window.openValS && (window.openValS = t.val());
                                 var i = o(".ed-pnl-list").height() - (t.offset().top - o(".ed-pnl-list").offset().top);
                                 o("#autocomplete-custom-style-prefix-" + e).remove(), o(".up-style-autocomplete-prefix")
                                         .removeClass("up-style-autocomplete-prefix"), o(".up-style-autocomplete-input-prefix")
-                                        .removeClass("up-style-autocomplete-input-prefix");
+                                                .removeClass("up-style-autocomplete-input-prefix");
                                 var n = t.outerHeight(),
                                         s = parseFloat(a.find(".ui-autocomplete.ui-menu").outerHeight() + n + 2);
                                 i -= s, 20 > i && (tn.append("<style id=\"autocomplete-custom-style-prefix-" + e + "\">#" + e +
-                                                "-group .ui-autocomplete.ui-menu{top:-" + s + "px;}</style>"), a.find(
+                                        "-group .ui-autocomplete.ui-menu{top:-" + s + "px;}</style>"), a.find(
                                                 ".ui-autocomplete.ui-menu").addClass("up-style-autocomplete-prefix"), t
-                                        .addClass("up-style-autocomplete-input-prefix"))
+                                                        .addClass("up-style-autocomplete-input-prefix"))
                         },
-                        close: function() {
+                        close: function () {
                                 var t = o("#" + e + "-group .css-va");
                                 if (r == o(this).val()) {
                                         o(this).val("-");
@@ -2781,13 +2857,13 @@
                                         .attr("data-last-val")) : t.val(0) : t.removeAttr("data-last-val");
                                 window.openValS != o(this).val() && (window.allow_input_CSS_process = !0, o("#" + e +
                                         "-group .css-un").trigger("keyup"), window.allow_input_CSS_process = !1), o(
-                                        this).trigger("autogrow"), o(this).blur(), window.openValS = void 0
+                                                this).trigger("autogrow"), o(this).blur(), window.openValS = void 0
                         },
                         delay: 0,
                         minLength: 0,
                         autoFocus: !0,
                         appendTo: o("#" + e + "-group .un-s")
-                }).focus(function() {
+                }).focus(function () {
                         o(this).autocomplete("search", "")
                 });
                 var c = ot(n, a);
@@ -2795,19 +2871,19 @@
                         min: parseInt(c[0]),
                         max: parseInt(c[1]),
                         step: t,
-                        start: function() {
+                        start: function () {
                                 tn.css("cursor", "pointer")
                         },
-                        stop: function() {
+                        stop: function () {
                                 tn.css("cursor", "")
                         },
-                        change: function(t, i) {
+                        change: function (t, i) {
                                 return a.find(".sl-cu").attr("style", o(i.handle).attr("style").replace(/left(\s?):/g,
-                                        "width:")), o(".fake-layer").remove(), !!t.originalEvent && void("-" == o("#" +
-                                        e + "-after").val() && (o("#" + e + "-after").val("px"), o("#" + e +
-                                        "-after").trigger("autogrow")), lt(o(this), e, !0, !0))
+                                        "width:")), o(".fake-layer").remove(), !!t.originalEvent && void ("-" == o("#" +
+                                                e + "-after").val() && (o("#" + e + "-after").val("px"), o("#" + e +
+                                                        "-after").trigger("autogrow")), lt(o(this), e, !0, !0))
                         },
-                        slide: function(t, i) {
+                        slide: function (t, i) {
                                 "-" == o("#" + e + "-after").val() && (o("#" + e + "-after").val("px"), o("#" + e + "-after")
                                         .trigger("autogrow"));
                                 var n = i.value,
@@ -2815,7 +2891,7 @@
                                 n = +parseFloat(n).toFixed(2), o("#" + e + "-value").val(n), s = o("#" + e + "-after").val(),
                                         _t(e, !1), ht(e, n + s, !1), 0 === o(".fake-layer").length && tn.append(
                                                 "<div class='fake-layer'></div>"), a.find(".sl-cu").attr("style", o(i.handle)
-                                                .attr("style").replace(/left(\s?):/g, "width:"))
+                                                        .attr("style").replace(/left(\s?):/g, "width:"))
                         }
                 })
         }
@@ -2855,24 +2931,24 @@
                         }
                         a.match(/\bauto\b/g) && (a = "auto"), a.match(/\bnone\b/g) && (a = "none"), "background-size" == t && ("cover" != dt(a) &&
                                 "contain" != dt(a) ? ut() : o(".background-size-custom-group").hide()), 0 < i.length ? (e.find(".active")
-                                .removeClass("active"), i.prop("checked", !0), n.addClass("active")) : (e.find(".active").removeClass("active"),
-                                o("input[name=" + t + "]").each(function() {
-                                        o(this).prop("checked", !1)
-                                }))
+                                        .removeClass("active"), i.prop("checked", !0), n.addClass("active")) : (e.find(".active").removeClass("active"),
+                                                o("input[name=" + t + "]").each(function () {
+                                                        o(this).prop("checked", !1)
+                                                }))
                 }
         }
 
         function ct(e) {
-                e.find(".background-size-x-group,.background-size-y-group").each(function() {
+                e.find(".background-size-x-group,.background-size-y-group").each(function () {
                         var e = o(this);
                         e.find(".wyp-bgs-prefix").autocomplete({
-                                source: function(e, t) {
+                                source: function (e, t) {
                                         t(o.ui.autocomplete.filter(["%", "px", "em", "vh", "vw", "auto"], ""))
                                 },
-                                open: function() {
+                                open: function () {
                                         null == window.openValK && (window.openValK = o(this).val())
                                 },
-                                close: function() {
+                                close: function () {
                                         var t = e.find(".wyp-bgs-css-val"),
                                                 a = "auto";
                                         if (a == o(this).val()) {
@@ -2880,25 +2956,25 @@
                                                 var i = t.val();
                                                 t.val(a).attr("data-last-val", i)
                                         } else t.val() == a && window.openValK != o(this).val() ? t.hasAttr(
-                                                        "data-last-val") ? t.val(t.attr("data-last-val")) : t
-                                                .val(0) : t.removeAttr("data-last-val");
+                                                "data-last-val") ? t.val(t.attr("data-last-val")) : t
+                                                        .val(0) : t.removeAttr("data-last-val");
                                         window.openValK != o(this).val() && (window.allow_input_CSS_process = !
                                                 0, e.find(".wyp-bgs-prefix").trigger("keyup"), window
-                                                .allow_input_CSS_process = !1), o(this).trigger(
-                                                "autogrow"), o(this).blur(), window.openValK = void 0
+                                                        .allow_input_CSS_process = !1), o(this).trigger(
+                                                                "autogrow"), o(this).blur(), window.openValK = void 0
                                 },
                                 delay: 0,
                                 minLength: 0,
                                 autoFocus: !0,
                                 appendTo: e.find(".un-s")
-                        }).focus(function() {
+                        }).focus(function () {
                                 e.find(".wyp-bgs-prefix").autocomplete("search", "")
                         })
                 })
         }
 
         function ut() {
-                o(".background-size-custom-group").hide(), setTimeout(function() {
+                o(".background-size-custom-group").hide(), setTimeout(function () {
                         var e = _(),
                                 t = e.css("background-size"),
                                 a = e.css("background-image");
@@ -2912,13 +2988,13 @@
                                                 l = i[1].replace(/[0-9]/g, "");
                                         "auto" == r && (r = "-", n = "auto"), "auto" == l && (l = "-", s = "auto"), o(
                                                 "#background-size-x-value").val(n), o("#background-size-y-value").val(s), o(
-                                                "#background-size-x-custom").val(r), o("#background-size-y-custom").val(l)
+                                                        "#background-size-x-custom").val(r), o("#background-size-y-custom").val(l)
                                 } else "auto" == t || "cover" == t || "contain" == t ? (o(
                                         "#background-size-x-value,#background-size-y-value").val("auto"), o(
-                                        "#background-size-x-custom,#background-size-y-custom").val("-")) : (o(
-                                        "#background-size-x-value,#background-size-y-value").val(t.replace(/[^0-9]/g,
-                                        "")), o("#background-size-x-custom,#background-size-y-custom").val(t.replace(
-                                        /[0-9]/g, "")))
+                                                "#background-size-x-custom,#background-size-y-custom").val("-")) : (o(
+                                                        "#background-size-x-value,#background-size-y-value").val(t.replace(/[^0-9]/g,
+                                                                "")), o("#background-size-x-custom,#background-size-y-custom").val(t.replace(
+                                                                        /[0-9]/g, "")))
                         }
                 }, 2 * window.Yellow2Delay)
         }
@@ -2944,7 +3020,7 @@
         function gt() {
                 var e = "",
                         t, a, i, n;
-                o("#font-family-group .ui-autocomplete.ui-menu li:not(.ui-autocomplete-category):in-viewport").each(function() {
+                o("#font-family-group .ui-autocomplete.ui-menu li:not(.ui-autocomplete-category):in-viewport").each(function () {
                         if (t = o(this), i = t.text(), n = t.attr("style"), null != n && null != n) return !0;
                         a = Wn(o.trim(i.replace(/ /g, "+")));
                         var s = !1;
@@ -2952,14 +3028,14 @@
                                 "<link rel='stylesheet' id='wyp-font-test-" + a +
                                 "'  href='https://fonts.googleapis.com/css2?family=" + o.trim(i.replace(/ /g, "+")) +
                                 ":ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500;1,600;1,700&display=swap' type='text/css' media='all' />"
-                                ), t.css("fontFamily", "'" + i + "'")
+                        ), t.css("fontFamily", "'" + i + "'")
                 }), "" != e && Qi.append(e)
         }
 
         function ht(e, t, a) {
                 var i = _a();
                 if (-1 == i.indexOf(",") && (window.cachedSelector != i && (window.cachedSelector = _a(), window.minCrpdSlctr = 12, window
-                                .cachedSelectorStrong = Ma(Gi.find(".wyp-con-slcd .wyp-selected"), window.lastParentQueryStatus), window
+                        .cachedSelectorStrong = Ma(Gi.find(".wyp-con-slcd .wyp-selected"), window.lastParentQueryStatus), window
                                 .minCrpdSlctr = !1), i = window.cachedSelectorStrong), "height" == e || "width" == e) {
                         var n = mi(o("#min-" + e + "-value").val()),
                                 s = o("#" + e + "-after").val(),
@@ -2979,32 +3055,32 @@
                                 "hue-rotate-backdrop-filter" == c || "saturate-backdrop-filter" == c) && "text-transform" != c && (t = mi(t)), (
                                         "blur-filter" == e || "grayscale-filter" == e || "invert-filter" == e || "brightness-filter" == e ||
                                         "contrast-filter" == e || "hue-rotate-filter" == e || "saturate-filter" == e || "sepia-filter" == e) && (e =
-                                        "filter", p = "filter", t = vt(null, null)), ("blur-backdrop-filter" == e || "grayscale-backdrop-filter" == e ||
-                                        "invert-backdrop-filter" == e || "sepia-backdrop-filter" == e || "brightness-backdrop-filter" == e ||
-                                        "contrast-backdrop-filter" == e || "hue-rotate-backdrop-filter" == e || "saturate-backdrop-filter" == e) && (e =
-                                        "backdrop-filter", p = "backdrop-filter", t = bt(null, null)), -1 != c.indexOf("-transform") &&
-                                "text-transform" != c && (e = "transform", p = "transform", t = wt(null, null)), ("box-shadow-inset" == e ||
-                                        "box-shadow-color" == e || "box-shadow-vertical" == e || "box-shadow-blur-radius" == e || "box-shadow-spread" ==
-                                        e || "box-shadow-horizontal" == e) && (e = "box-shadow", p = "box-shadow", t = xt(i, null, null));
+                                                "filter", p = "filter", t = vt(null, null)), ("blur-backdrop-filter" == e || "grayscale-backdrop-filter" == e ||
+                                                        "invert-backdrop-filter" == e || "sepia-backdrop-filter" == e || "brightness-backdrop-filter" == e ||
+                                                        "contrast-backdrop-filter" == e || "hue-rotate-backdrop-filter" == e || "saturate-backdrop-filter" == e) && (e =
+                                                                "backdrop-filter", p = "backdrop-filter", t = bt(null, null)), -1 != c.indexOf("-transform") &&
+                                                                "text-transform" != c && (e = "transform", p = "transform", t = wt(null, null)), ("box-shadow-inset" == e ||
+                                                                        "box-shadow-color" == e || "box-shadow-vertical" == e || "box-shadow-blur-radius" == e || "box-shadow-spread" ==
+                                                                        e || "box-shadow-horizontal" == e) && (e = "box-shadow", p = "box-shadow", t = xt(i, null, null));
                         var u = "",
                                 m = da("position");
                         "static" == m && ("top" == e || "left" == e || "right" == e || "bottom" == e) && (u = "position:relative !important;"),
                                 "animation-name" == e && (u =
                                         "-webkit-animation-duration:1000ms !important;animation-duration:1000ms !important;-webkit-animation-delay:100ms !important;animation-delay:100ms !important;-webkit-animation-fill-mode:none !important;animation-fill-mode:none !important;",
                                         "bounce" == t ? u +=
-                                        "-webkit-transform-origin:center bottom !important;transform-origin:center bottom !important;" : "swing" == t ?
-                                        u += "-webkit-transform-origin:top center !important;transform-origin:top center !important;" : "jello" == t ?
-                                        u += "-webkit-transform-origin:center !important;transform-origin:center !important;" : "lightSpeedIn" == t ||
-                                        "heartBeat" == t || "headShake" == t ? u +=
-                                        "-webkit-animation-timing-function: ease-out !important;animation-timing-function: ease-out !important;" :
-                                        "lightSpeedOut" == t && (u +=
-                                                "-webkit-animation-timing-function: ease-in !important;animation-timing-function: ease-in !important;"),
+                                                "-webkit-transform-origin:center bottom !important;transform-origin:center bottom !important;" : "swing" == t ?
+                                                u += "-webkit-transform-origin:top center !important;transform-origin:top center !important;" : "jello" == t ?
+                                                        u += "-webkit-transform-origin:center !important;transform-origin:center !important;" : "lightSpeedIn" == t ||
+                                                                "heartBeat" == t || "headShake" == t ? u +=
+                                                        "-webkit-animation-timing-function: ease-out !important;animation-timing-function: ease-out !important;" :
+                                                                "lightSpeedOut" == t && (u +=
+                                                                        "-webkit-animation-timing-function: ease-in !important;animation-timing-function: ease-in !important;"),
                                         ("flip" == t || "flipInX" == t || "flipInY" == t || "flipOutX" == t || "flipOutY" == t) && (u +=
                                                 "-webkit-backface-visibility:visible !important;backface-visibility:visible !important;")), -1 == window
-                                .webkitArray.indexOf(e) ? Ji.append("<style class='" + p + " wyp-live-css' id='" + p +
-                                        "'>.wyp-selected,.wyp-selected-others," + i + "{" + e + ":" + t + " !important;" + u + "}</style>") : Ji.append(
-                                        "<style class='" + p + " wyp-live-css' id='" + p + "'>.wyp-selected,.wyp-selected-others," + i + "{" + e + ":" +
-                                        t + " !important;-webkit-" + e + ":" + t + " !important;" + u + "}</style>")
+                                                        .webkitArray.indexOf(e) ? Ji.append("<style class='" + p + " wyp-live-css' id='" + p +
+                                                                "'>.wyp-selected,.wyp-selected-others," + i + "{" + e + ":" + t + " !important;" + u + "}</style>") : Ji.append(
+                                                                        "<style class='" + p + " wyp-live-css' id='" + p + "'>.wyp-selected,.wyp-selected-others," + i + "{" + e + ":" +
+                                                                        t + " !important;-webkit-" + e + ":" + t + " !important;" + u + "}</style>"), syncCspDocStyles(an)
                 }
                 yt(e)
         }
@@ -3013,12 +3089,12 @@
                 "block" == o(".advanced-info-box").css("display") && o(".element-btn").hasClass("active") && "block" == o(
                         ".info-element-accessibility-section").css("display") && (("color" == e || "background-color" == e || "all" == e) && o(
                                 ".contrast-accessibility").html(
-                                "<span class=\"typo-list-left\">Text Contrast</span><span class=\"typo-list-right\"><span>" + ia() +
-                                "</span></span>"), ("line-height" == e || "font-size" == e || "all" == e) && o(".line-spacing-accessibility")
-                        .html("<span class=\"typo-list-left\">Line Spacing</span><span class=\"typo-list-right\"><span>" + aa() +
-                                "</span></span>"), ("font-size" == e || "all" == e) && o(".font-size-accessibility").html(
-                                "<span class=\"typo-list-left\">Legibility</span><span class=\"typo-list-right\"><span>" + ea() +
-                                "</span></span>"))
+                                        "<span class=\"typo-list-left\">Text Contrast</span><span class=\"typo-list-right\"><span>" + ia() +
+                                        "</span></span>"), ("line-height" == e || "font-size" == e || "all" == e) && o(".line-spacing-accessibility")
+                                                .html("<span class=\"typo-list-left\">Line Spacing</span><span class=\"typo-list-right\"><span>" + aa() +
+                                                        "</span></span>"), ("font-size" == e || "all" == e) && o(".font-size-accessibility").html(
+                                                                "<span class=\"typo-list-left\">Legibility</span><span class=\"typo-list-right\"><span>" + ea() +
+                                                                "</span></span>"))
         }
 
         function wt(e, t) {
@@ -3032,7 +3108,7 @@
                         p = "skewy(" + o.trim(o("#skew-y-transform-value").val()) + "deg)";
                 "disable" == t && ("scale-transform" == e && (a = ""), "rotatex-transform" == e && (i = ""), "rotatey-transform" == e && (n = ""),
                         "rotatez-transform" == e && (s = ""), "translate-x-transform" == e && (r = ""), "translate-y-transform" == e && (l =
-                        ""), "skew-x-transform" == e && (d = ""), "skew-y-transform" == e && (p = ""));
+                                ""), "skew-x-transform" == e && (d = ""), "skew-y-transform" == e && (p = ""));
                 var c = o.trim(_i(a + " " + i + " " + n + " " + s + " " + r + " " + l + " " + d + " " + p));
                 return !1 === S() && (c = c.replace(
                         /(scale\(1\)|rotate\(0deg\)|rotatex\(0deg\)|rotatey\(0deg\)|rotatez\(0deg\)|translatex\(0px\)|translatey\(0px\)|skewx\(0deg\)|skewy\(0deg\))/gi,
@@ -3101,14 +3177,14 @@
 
         function kt() {
                 window.drag && (window.drag.active = !1, window.drag.pending = !1, window.drag.hasMoved = !1, window.drag.item = null, window.drag.rafId && cancelAnimationFrame(window.drag.rafId), window.drag.rafId = 0), Qi.removeClass("wyp-dragging"), window.ypData.is_dragging = !1, Ji.find("#wyp-drag-style").remove(), Gi.find("[data-wyp-dragging]").removeAttr("data-wyp-dragging"), window.ypData["data-clickable-select"] = void 0, Qi.removeClass("wyp-con-slcd"), window.ypData.is_content_selected = !1, tn.removeClass(
-                                "wyp-non-logged-in-mode wyp-logged-in-mode wyp-flex-container wyp-flex-element wyp-grid-element wyp-element-list"), tn
-                        .removeAttr("data-wyp-selector"), Ji.removeClass(
-                                "wyp-h-trfm wyp-selected-bottom wyp-full-width-selected wyp-ele-n-vis wyp-element-float yp-selector-hover yp-selector-focus yp-selector-link yp-selector-visited yp-selector-active yp-selector-checked yp-selector-disabled yp-selector-enabled yp-selector-invalid yp-selector-valid wyp-el-reing wyp-vis-edng wyp-vis-edng-x wyp-vis-edng-y"
+                        "wyp-non-logged-in-mode wyp-logged-in-mode wyp-flex-container wyp-flex-element wyp-grid-element wyp-element-list"), tn
+                                .removeAttr("data-wyp-selector"), Ji.removeClass(
+                                        "wyp-h-trfm wyp-selected-bottom wyp-full-width-selected wyp-ele-n-vis wyp-element-float yp-selector-hover yp-selector-focus yp-selector-link yp-selector-visited yp-selector-active yp-selector-checked yp-selector-disabled yp-selector-enabled yp-selector-invalid yp-selector-valid wyp-el-reing wyp-vis-edng wyp-vis-edng-x wyp-vis-edng-y"
                                 ), window.ypData.is_visual_editing = !1, window.ypData.is_resizing = !1, Gi.find(".wyp-selected-others,.wyp-selected")
-                        .removeClass("wyp-selected-others wyp-selected"), window.ypData.get_selected_element = void 0, sn.general.empty(), sn.other
-                        .empty(), sn.active.empty(), on.removeAttr("style"), window.lastTextColor = null, Gi.find(".wyp-live-css").remove(), "block" ==
-                        o(".advanced-info-box").css("display") && o(".element-btn").hasClass("active") && (o(".info-element-selected-section").hide(),
-                                o(".info-no-element-selected").show())
+                                        .removeClass("wyp-selected-others wyp-selected"), window.ypData.get_selected_element = void 0, sn.general.empty(), sn.other
+                                                .empty(), sn.active.empty(), on.removeAttr("style"), window.lastTextColor = null, Gi.find(".wyp-live-css").remove(), "block" ==
+                                                o(".advanced-info-box").css("display") && o(".element-btn").hasClass("active") && (o(".info-element-selected-section").hide(),
+                                                        o(".info-no-element-selected").show())
         }
 
         function Ct() {
@@ -3119,22 +3195,22 @@
                         s = i.top;
                 if (o(".wyp-gradient-pointer").hasClass("ui-draggable")) try {
                         o(".wyp-gradient-pointer.ui-draggable").draggable("destroy")
-                } catch (t) {}
+                } catch (t) { }
                 o(".wyp-gradient-pointer").draggable({
                         containment: [n, s, n + a, s],
-                        start: function() {
+                        start: function () {
                                 o(".wyp-gradient-pointer").removeClass("active"), o(this).addClass("active"), window
                                         .blockIris = !0, o(".wyp-gradient-section .iris-picker").hide(), window
-                                        .gradientPointerTop = o(this).offset().top + o(this).height() / 2, window
-                                        .gradientPointerLen = o(".wyp-gradient-pointer:not(.disable)").length
+                                                .gradientPointerTop = o(this).offset().top + o(this).height() / 2, window
+                                                        .gradientPointerLen = o(".wyp-gradient-pointer:not(.disable)").length
                         },
-                        drag: function(i, e) {
+                        drag: function (i, e) {
                                 t.addClass("gradient-pointer-no-cursor"), o(this).attr("data-position", parseInt(100 * (e
                                         .position.left / a))), 2 < window.gradientPointerLen && (i.pageY < window
-                                        .gradientPointerTop - 25 || i.pageY > window.gradientPointerTop + 25 ? o(this)
-                                        .addClass("disable") : o(this).removeClass("disable")), Dt("live")
+                                                .gradientPointerTop - 25 || i.pageY > window.gradientPointerTop + 25 ? o(this)
+                                                        .addClass("disable") : o(this).removeClass("disable")), Dt("live")
                         },
-                        stop: function(i, e) {
+                        stop: function (i, e) {
                                 t.removeClass("gradient-pointer-no-cursor"), o(this).attr("data-position", parseInt(100 * (e
                                         .position.left / a))), Dt("insert"), window.blockIris = !1
                         },
@@ -3156,16 +3232,16 @@
                                         "deg")
                         } else a = a.trim(), -1 == a.indexOf(" ") && ("left" == a ? e = e.replace(/linear-gradient\(([^,]+)/,
                                 "linear-gradient(to right") : "right" == a ? e = e.replace(/linear-gradient\(([^,]+)/,
-                                "linear-gradient(to left") : "top" == a ? e = e.replace(/linear-gradient\(([^,]+)/,
-                                "linear-gradient(to bottom") : "bottom" == a && (e = e.replace(/linear-gradient\(([^,]+)/,
-                                "linear-gradient(to top")));
+                                        "linear-gradient(to left") : "top" == a ? e = e.replace(/linear-gradient\(([^,]+)/,
+                                                "linear-gradient(to bottom") : "bottom" == a && (e = e.replace(/linear-gradient\(([^,]+)/,
+                                                        "linear-gradient(to top")));
                 if (-1 == e.indexOf("%")) {
-                        e = e.replace(/rgb(a?)\((.*?)\)/g, function(e) {
+                        e = e.replace(/rgb(a?)\((.*?)\)/g, function (e) {
                                 return e.replace(/\,/g, "|-|-|")
                         });
                         var n = e.match(/\,/g).length,
                                 s = -2;
-                        e = e.replace(/\,/g, function() {
+                        e = e.replace(/\,/g, function () {
                                 return s++, -1 == s ? "," : " " + parseInt(100 * s / n) + "%,"
                         }), e = e.replace(/\|\-\|\-\|/g, ","), e = e.replace(/\)$/, " 100%)")
                 }
@@ -3175,7 +3251,7 @@
         function Ot(e) {
                 var t, a, n, s, r, l, d, p, c, u, m;
                 if (e = e.replace(/\s+?!important/g, "").replace(/\;$/g, "").trim(), c = "linear-gradient(to right,", -1 == e.indexOf(
-                                "linear-gradient(")) return !1;
+                        "linear-gradient(")) return !1;
                 e = zt(e);
                 try {
                         t = window.GradientParser(e)[0]
@@ -3183,7 +3259,7 @@
                         return !1
                 }
                 m = t.orientation.type, u = t.orientation.value, "directional" == m && ("top" == u ? u = "0" : "right" == u ? u = "90" : "bottom" == u ?
-                                u = "180" : "left" == u ? u = "270" : "top" == u && (u = "360")), o(".wyp-gradient-orientation").attr("data-degree", u),
+                        u = "180" : "left" == u ? u = "270" : "top" == u && (u = "360")), o(".wyp-gradient-orientation").attr("data-degree", u),
                         o(".wyp-gradient-pointer-area").empty();
                 for (var f = 0; f < t.colorStops.length; f++) {
                         if (K(t.colorStops[f])) {
@@ -3198,9 +3274,9 @@
                 }
                 c += ")", o("#gradient-bar-view-style").remove(), tn.append(
                         "<style id=\"gradient-bar-view-style\">.wyp-gradient-bar{background-image:" + c +
-                        ";}.wyp-gradient-orientation{background-image:" + e + ";}</style>"), setTimeout(function() {
-                        Ct()
-                }, 26)
+                        ";}.wyp-gradient-orientation{background-image:" + e + ";}</style>"), setTimeout(function () {
+                                Ct()
+                        }, 26)
         }
 
         function Dt(e) {
@@ -3209,10 +3285,10 @@
                         "360deg" == t && (t = "to top");
                 var a = "linear-gradient(to right,",
                         n = "linear-gradient(" + t + ",";
-                o(".wyp-gradient-pointer-area .wyp-gradient-pointer:not(.disable)").sort(function(e, t) {
+                o(".wyp-gradient-pointer-area .wyp-gradient-pointer:not(.disable)").sort(function (e, t) {
                         return +e.dataset.position - +t.dataset.position
-                }).appendTo(".wyp-gradient-pointer-area"), o(".wyp-gradient-pointer-area .wyp-gradient-pointer:not(.disable)").each(function(
-                e) {
+                }).appendTo(".wyp-gradient-pointer-area"), o(".wyp-gradient-pointer-area .wyp-gradient-pointer:not(.disable)").each(function (
+                        e) {
                         var t = o(this),
                                 i = t.attr("data-color"),
                                 s = t.attr("data-position");
@@ -3221,46 +3297,46 @@
                 }), n += ")", a += ")", o("#gradient-bar-view-style").remove(), tn.append(
                         "<style id=\"gradient-bar-view-style\">.wyp-gradient-bar{background-image:" + a +
                         ";}.wyp-gradient-orientation{background-image:" + n + ";}</style>"), "live" == e ? (_t("background-image", !1), ht(
-                        "background-image", n, !1), o("#wyp-background-image").val(n)) : "insert" == e && (_t("background-image", !1), o(
-                        "#wyp-background-image").val(n).trigger("keyup"))
+                                "background-image", n, !1), o("#wyp-background-image").val(n)) : "insert" == e && (_t("background-image", !1), o(
+                                        "#wyp-background-image").val(n).trigger("keyup"))
         }
 
         function At() {
-                return (window.firstSelectLimit = !1, !1 === C()) ? (kt(), !1) : !z() && void(!1 == window.targetIsParentTree && (o("#ed-elt-tr ul")
-                                .empty(), Gi.find("[class*=\"wyp-pa-r\"]").each(function() {
-                                        "string" == typeof this.className && (this.className = this.className.replace(/wyp-pa-r[0-9]+/g,
-                                                ""))
-                                })), o("#wyp-crnt-el").text(qi.no_el_selected), o(".selector-group.active").removeClass("active"), o(
+                return (window.firstSelectLimit = !1, !1 === C()) ? (kt(), !1) : !z() && void (!1 == window.targetIsParentTree && (o("#ed-elt-tr ul")
+                        .empty(), Gi.find("[class*=\"wyp-pa-r\"]").each(function () {
+                                "string" == typeof this.className && (this.className = this.className.replace(/wyp-pa-r[0-9]+/g,
+                                        ""))
+                        })), o("#wyp-crnt-el").text(qi.no_el_selected), o(".selector-group.active").removeClass("active"), o(
                                 "#font-family-group").removeClass("font-family-changed"), o(".property-responsive").removeClass(
-                                "property-responsive"), tn.removeClass("node-has-other-screen-edits"), tn.removeClass(
-                                "node-has-other-screen-edits"), tn.removeAttr("node-edits-screen"), o(".pr-res-ite").tooltip("destroy"), o(
-                                "#property-responsive-menu").empty(), window.ypData["wyp-force-hide-select-ui"] && (window.ypData[
-                                "wyp-force-hide-select-ui"] = void 0, Ji.removeClass("wyp-hid-bor-n")), window.ypData
-                        .editor_context_menu_open && _().contextMenu("hide"), o(
-                                "#margin-left-group,#margin-right-group,#margin-top-group,#margin-bottom-group,#padding-left-group,#padding-right-group,#padding-top-group,#padding-bottom-group,#background-color-group,#background-size-group,#background-repeat-group,#background-blend-mode-group,#background-attachment-group,#background-position-x-group,#background-position-y-group,#box-shadow-color-group,#animation-name-group,#list-style-position-group,#list-style-image-group,#list-style-type-group"
-                                ).popover("destroy"), o(".ed-pnl-list > li.active > h3").trigger("click"), !1 === Ji.hasClass(
-                                "wyp-animate-manager-playing") && Gi.find(".yp_onscreen,.yp_hover,.yp_click,.yp_focus").removeClass(
-                                "yp_onscreen yp_hover yp_click yp_focus"), o(".ed-pnl-list > li > h3.wyp-group-edited").removeClass(
-                                "wyp-group-edited"), o(".reset-enable").removeClass("reset-enable"), Ke(), tn.hasClass("wyp-nvgtn-act") && o(
-                                "#layer-tree").find(".selected").removeClass("selected"), o(".wyp-after").css("display", "block"), o(
-                                "li[data-loaded]").removeAttr("data-loaded"), A() && ye(), o(".in-ac").removeAttr("style"), o(
-                                ".wyp-disable-contextmenu").removeClass("wyp-disable-contextmenu"), o(".wyp-active-contextmenu").removeClass(
-                                "wyp-active-contextmenu"), S() && o(".wyp-anim-cancel").trigger("click"), o(".wyp-advanced-option").hide(), o(
-                                ".wyp-on").removeClass("wyp-on"), kt(), o(".wyp-unsplash-list,.wyp-gradient-list").scrollTop(0), o(
-                                ".iris-picker,.wyp-border-top-section,.wyp-border-right-section,.wyp-border-bottom-section,.wyp-border-left-section,.wyp-spacing-margin-section,.wyp-transform-rotate-section,.wyp-transform-skew-section,.wyp-transform-extra-section,.wyp-filter-color-adjustment-section,.wyp-motion-transition-section,.wyp-background-filter-section"
-                                ).hide(), o(
-                                ".wyp-border-all-section, .wyp-spacing-padding-section,.wyp-transform-move-section,.wyp-filter-color-effects-section,.wyp-motion-animation-section,.wyp-background-background-section"
-                                ).show(), o(".wyp-gradient-pointer-area").removeClass("gradient-pointer-no-cursor"), o(
-                                ".wyp-background-asts,.wyp-gradient-section,.wyp-unsplash-section").hide(), o(
-                                ".wyp-unsplash-btn,.wyp-bg-img-btn,.wyp-gradient-pointer,.wyp-gradient-btn,#border-type-group .ra.active,#spacing-type-group .ra.active,#transform-type-group .ra.active,#filter-type-group .ra.active,#motion-type-group .ra.active,.wyp-unsplash-list .active, #background-type-group .ra.active"
-                                ).removeClass("active"), o.throttle(Be(), 32), T() && (0 == o("#wyp-animate-bar-current .wyp-anim-process-bar")
-                                .length && 0 < o("#wyp-animate-bar-current").length ? o(".anim-active-row").remove() : o(".anim-active-row")
-                                .removeClass("anim-active-row"), 0 == o(".wyp-animate-bar").length ? (o(".animation-manager-empty").show(), o(
-                                        ".wyp-anim-list-menu").hide()) : o(".animation-manager-empty").hide()), Zt(), o(
-                                "#min-width-group .wyp-after,#min-height-group .wyp-after,#max-width-group .wyp-after,#max-height-group .wyp-after"
-                                ).css("display", "none"), window.parentItems = "", window.childrenItems = "", o(".wyp-gradient-demo")
-                        .removeClass("active"), Ji.removeClass("wyp-full-width-selected"), window.ypData["wyp-css-ed-act"] && _e(), o(
-                                ".ace-type-here").remove(), tn.hasClass("property-responsive-open") && Qa())
+                                        "property-responsive"), tn.removeClass("node-has-other-screen-edits"), tn.removeClass(
+                                                "node-has-other-screen-edits"), tn.removeAttr("node-edits-screen"), o(".pr-res-ite").tooltip("destroy"), o(
+                                                        "#property-responsive-menu").empty(), window.ypData["wyp-force-hide-select-ui"] && (window.ypData[
+                                                                "wyp-force-hide-select-ui"] = void 0, Ji.removeClass("wyp-hid-bor-n")), window.ypData
+                                                                        .editor_context_menu_open && _().contextMenu("hide"), o(
+                                                                                "#margin-left-group,#margin-right-group,#margin-top-group,#margin-bottom-group,#padding-left-group,#padding-right-group,#padding-top-group,#padding-bottom-group,#background-color-group,#background-size-group,#background-repeat-group,#background-blend-mode-group,#background-attachment-group,#background-position-x-group,#background-position-y-group,#box-shadow-color-group,#animation-name-group,#list-style-position-group,#list-style-image-group,#list-style-type-group"
+                                                                        ).popover("destroy"), o(".ed-pnl-list > li.active > h3").trigger("click"), !1 === Ji.hasClass(
+                                                                                "wyp-animate-manager-playing") && Gi.find(".yp_onscreen,.yp_hover,.yp_click,.yp_focus").removeClass(
+                                                                                        "yp_onscreen yp_hover yp_click yp_focus"), o(".ed-pnl-list > li > h3.wyp-group-edited").removeClass(
+                                                                                                "wyp-group-edited"), o(".reset-enable").removeClass("reset-enable"), Ke(), tn.hasClass("wyp-nvgtn-act") && o(
+                                                                                                        "#layer-tree").find(".selected").removeClass("selected"), o(".wyp-after").css("display", "block"), o(
+                                                                                                                "li[data-loaded]").removeAttr("data-loaded"), A() && ye(), o(".in-ac").removeAttr("style"), o(
+                                                                                                                        ".wyp-disable-contextmenu").removeClass("wyp-disable-contextmenu"), o(".wyp-active-contextmenu").removeClass(
+                                                                                                                                "wyp-active-contextmenu"), S() && o(".wyp-anim-cancel").trigger("click"), o(".wyp-advanced-option").hide(), o(
+                                                                                                                                        ".wyp-on").removeClass("wyp-on"), kt(), o(".wyp-unsplash-list,.wyp-gradient-list").scrollTop(0), o(
+                                                                                                                                                ".iris-picker,.wyp-border-top-section,.wyp-border-right-section,.wyp-border-bottom-section,.wyp-border-left-section,.wyp-spacing-margin-section,.wyp-transform-rotate-section,.wyp-transform-skew-section,.wyp-transform-extra-section,.wyp-filter-color-adjustment-section,.wyp-motion-transition-section,.wyp-background-filter-section"
+                                                                                                                                        ).hide(), o(
+                                                                                                                                                ".wyp-border-all-section, .wyp-spacing-padding-section,.wyp-transform-move-section,.wyp-filter-color-effects-section,.wyp-motion-animation-section,.wyp-background-background-section"
+                                                                                                                                        ).show(), o(".wyp-gradient-pointer-area").removeClass("gradient-pointer-no-cursor"), o(
+                                                                                                                                                ".wyp-background-asts,.wyp-gradient-section,.wyp-unsplash-section").hide(), o(
+                                                                                                                                                        ".wyp-unsplash-btn,.wyp-bg-img-btn,.wyp-gradient-pointer,.wyp-gradient-btn,#border-type-group .ra.active,#spacing-type-group .ra.active,#transform-type-group .ra.active,#filter-type-group .ra.active,#motion-type-group .ra.active,.wyp-unsplash-list .active, #background-type-group .ra.active"
+                                                                                                                                                ).removeClass("active"), o.throttle(Be(), 32), T() && (0 == o("#wyp-animate-bar-current .wyp-anim-process-bar")
+                                                                                                                                                        .length && 0 < o("#wyp-animate-bar-current").length ? o(".anim-active-row").remove() : o(".anim-active-row")
+                                                                                                                                                                .removeClass("anim-active-row"), 0 == o(".wyp-animate-bar").length ? (o(".animation-manager-empty").show(), o(
+                                                                                                                                                                        ".wyp-anim-list-menu").hide()) : o(".animation-manager-empty").hide()), Zt(), o(
+                                                                                                                                                                                "#min-width-group .wyp-after,#min-height-group .wyp-after,#max-width-group .wyp-after,#max-height-group .wyp-after"
+                                                                                                                                                                        ).css("display", "none"), window.parentItems = "", window.childrenItems = "", o(".wyp-gradient-demo")
+                                                                                                                                                                                .removeClass("active"), Ji.removeClass("wyp-full-width-selected"), window.ypData["wyp-css-ed-act"] && _e(), o(
+                                                                                                                                                                                        ".ace-type-here").remove(), tn.hasClass("property-responsive-open") && Qa())
         }
 
         function St() {
@@ -3282,25 +3358,25 @@
                         if (0 < d.length) {
                                 for (var c = [], u = 0, m; u < d.length; u++)(m = /\[msize\=(.*?)\]/g.exec(d[u])[1], !(s && -1 != d[u].indexOf(
                                         "YPtoAddBreakpoint"))) && -1 === o.inArray(m, c) && "desktop" != m && c.push(m);
-                                o.each(c, function(e, a) {
+                                o.each(c, function (e, a) {
                                         var i = Lt(a, t, l);
                                         i = "\t" + i.replace(/\r/g, "\r\t").replace(/\t$/g, "").replace(/\t$/g, ""), "tablet" == a && (
                                                 a = "(min-width: 768px) and (max-width: 991px)"), "mobile" == a && (a =
-                                                "(max-width:767px)"), K(a) && (r = r + "\r\r@media " + a + "{\r\r" + i + "}")
+                                                        "(max-width:767px)"), K(a) && (r = r + "\r\r@media " + a + "{\r\r" + i + "}")
                                 })
                         }
                 }
                 r = r.replace(/\{\r\r/g, "{"), n && (r = r.replace(/\.yp_onscreen/g, ":yp-onscreen").replace(/\.yp_focus/g, ":yp-focus").replace(
                         /\.yp_hover/g, ":yp-hover").replace(/\.yp_click/g, ":yp-click")), r = r.replace(
-                        /(body)?\.yp-selector-(hover|focus|link|visited|active|checked|disabled|enabled|invalid|valid)(.*?){/g,
-                        function(e) {
-                                var t = e.match(/\.yp-selector-(hover|focus|link|visited|active|checked|disabled|enabled|invalid|valid)/g)[0]
-                                        .replace(/(body)?\.yp-selector-/g, ""),
-                                        a = e.replace(
-                                                /(body)?\.yp-selector-(hover|focus|link|visited|active|checked|disabled|enabled|invalid|valid)/g,
-                                                "");
-                                return " " != a[0] && (a = "body" + a), a = a.trim().replace(/\{/g, "") + ":" + t + "{", a
-                        });
+                                /(body)?\.yp-selector-(hover|focus|link|visited|active|checked|disabled|enabled|invalid|valid)(.*?){/g,
+                                function (e) {
+                                        var t = e.match(/\.yp-selector-(hover|focus|link|visited|active|checked|disabled|enabled|invalid|valid)/g)[0]
+                                                .replace(/(body)?\.yp-selector-/g, ""),
+                                                a = e.replace(
+                                                        /(body)?\.yp-selector-(hover|focus|link|visited|active|checked|disabled|enabled|invalid|valid)/g,
+                                                        "");
+                                        return " " != a[0] && (a = "body" + a), a = a.trim().replace(/\{/g, "") + ":" + t + "{", a
+                                });
                 var f = new RegExp("(\t+)?-webkit-(" + window.webkitArray.join("|") + "):(.*?);(\n|\r)?", "g");
                 r = r.replace(f, ""), r = r.replace(/\)\{/g, "){\r").replace(/\)\{/g, "){\r");
                 for (var g = ["nth-child", "not", "lang", "nth-last-child", "nth-last-of-type", "nth-of-type"], h = 0, y; h < g.length; h++) y =
@@ -3309,10 +3385,10 @@
                         .replace(/^\r/g, "").replace(/^\r/g, ""), r = r.replace(/\}\r\r\r\r@media/g, "}\r\r@media"), r = r.replace(
                                 /\/\*(.*?)\*\/\n@media/g, "@media"), r = r.replace(/\n\n\n/g, "\n\n"), !0 == n) {
                         var w, b;
-                        r = r.replace(/(^)(.*?){/gm, function(e) {
+                        r = r.replace(/(^)(.*?){/gm, function (e) {
                                 return -1 == e.indexOf("@media") ? e : (w = o.trim(e.match(/@media(.*?){/g).toString().replace(
                                         /(\{|@media(\s+)?)/g, "")), b = Ya(w), !1 === b ? e : (w = Ha(b), w = w.replace(
-                                        /desktop/i, qi.all_devices), "/* " + w + " */\n" + e))
+                                                /desktop/i, qi.all_devices), "/* " + w + " */\n" + e))
                         })
                 }
                 return r
@@ -3324,7 +3400,7 @@
                 n = "";
                 for (var r = [], l = p(a, "[msize=" + e + "]"), d = 0, c; d < l.length; d++)
                         if ((s = Ut(l[d]), o = -1 != l[d].indexOf("[rule=a]") && !0 == window.ypOption.append_auto_comments ? Ai(s, !1) : ki(s), -1 == r
-                                        .indexOf(s)) && "" != s && !1 != s && null != s)
+                                .indexOf(s)) && "" != s && !1 != s && null != s)
                                 if (r.push(s), !1 != o && (n += "/* " + o + " */\n"), "desktop" != e && "all" != e && !1 != o && (n += "\t"),
                                         "YPtoAddBreakpoint" != s) {
                                         n += s + "{\r", c = p(a, "[selector=" + gi(s) + "][msize=" + e + "]");
@@ -3340,7 +3416,7 @@
                 a = a.replace(/\s+\![a-zA-Z]{0,9}(\s+)?$/g, ""), -1 == window.webkitArray.indexOf(t) ? Ji.append(
                         "<style class='wyp-fastest-live-css'>" + n + e + "{" + t + ":unset !important;" + t + ":" + a + " !important;}" + s +
                         "</style>") : Ji.append("<style class='wyp-fastest-live-css'>" + n + e + "{" + t + ":unset !important;" + t + ":" + a +
-                        " !important;-webkit-" + t + ":" + a + " !important;}" + s + "</style>")
+                                " !important;-webkit-" + t + ":" + a + " !important;}" + s + "</style>")
         }
 
         function Mt() {
@@ -3367,16 +3443,16 @@
 
         function Pt() {
                 if (o(".view-children-group").removeClass("view-children-group"), "single.css" != o("#visual-rule-filter").val() && "template.css" != o(
-                                "#visual-rule-filter").val() && "global.css" != o("#visual-rule-filter").val()) {
+                        "#visual-rule-filter").val() && "global.css" != o("#visual-rule-filter").val()) {
                         var e = [];
-                        o(".selector-group.selector-group-visible").each(function() {
+                        o(".selector-group.selector-group-visible").each(function () {
                                 var t = o(this),
                                         a = t.attr("data-view-selector");
-                                return -1 != e.indexOf(a) || void(e.push(a), o(
+                                return -1 != e.indexOf(a) || void (e.push(a), o(
                                         ".selector-group.selector-group-visible[data-view-selector='" + a + "']").not(
-                                        this).each(function() {
-                                        t.after(o(this).addClass("view-children-group"))
-                                }))
+                                                this).each(function () {
+                                                        t.after(o(this).addClass("view-children-group"))
+                                                }))
                         })
                 }
                 o(".selector-group").removeClass("first-child last-child"), o(".selector-group:visible").first().addClass("first-child"), o(
@@ -3385,51 +3461,51 @@
 
         function Rt() {
                 Yt(), o("#vsl-css-co").scrollTop(0), tn.addClass("vsl-css-vi-active wyp-cln-lo-panel-only"), window.ypData["vsl-css-vi-active"] = !0, o(
-                                ".selector-group").removeClass("first-child last-child"), o(".selector-group:visible").first().addClass("first-child"),
+                        ".selector-group").removeClass("first-child last-child"), o(".selector-group:visible").first().addClass("first-child"),
                         o(".selector-group:visible").last().addClass("last-child"), C() && Zt(!0), window.ypData["wyp-fix-pan"] && 276 == I(
                                 "visualManagerWidth") && (o("#visual-manager-personalized-view").remove(), tn.append(
-                                "<style id='visual-manager-personalized-view'>#vsl-css-vi{width:" + parseInt(o(".ed-pnl").width()) +
-                                "px !important;}</style>")), N(), Ze()
+                                        "<style id='visual-manager-personalized-view'>#vsl-css-vi{width:" + parseInt(o(".ed-pnl").width()) +
+                                        "px !important;}</style>")), N(), Ze()
         }
 
         function It() {
-                return !!window.ypData["vsl-css-vi-active"] && void(o("#visual-rule-filter").val(""), tn.removeClass(
+                return !!window.ypData["vsl-css-vi-active"] && void (o("#visual-rule-filter").val(""), tn.removeClass(
                         "vsl-css-vi-active wyp-cln-lo-panel-only"), window.ypData["vsl-css-vi-active"] = void 0, N(), Ze(), we())
         }
 
         function Yt() {
                 for (var e = ["global", "template", "single"], t =
-                                "<p class=\"view-information\" style=\"display:none;\"></p><div id=\"view-no-item\" style=\"display:none;\"><span></span><p></p></div>",
-                                n = 0, r, l, d, c, u, m, f, g, h, y, w, v, b, _, k, z, O, D, A, S, T; n < e.length; n++)
+                        "<p class=\"view-information\" style=\"display:none;\"></p><div id=\"view-no-item\" style=\"display:none;\"><span></span><p></p></div>",
+                        n = 0, r, l, d, c, u, m, f, g, h, y, w, v, b, _, k, z, O, D, A, S, T; n < e.length; n++)
                         if ((d = a(e[n], !1), !(1 >= d.length)) && (w = p(d, "[style]"), 0 != w.length)) {
                                 v = ["desktop"];
                                 for (var L = 0; L < w.length; L++) g = /\[msize\=(.*?)\]/g.exec(w[L])[1], -1 === o.inArray(g, v) && "desktop" != g && v
                                         .push(g);
                                 var B = null;
-                                C() && (B = _a()), o.each(v, function(a, i) {
+                                C() && (B = _a()), o.each(v, function (a, i) {
                                         "tablet" == i && (i = "(min-width: 768px) and (max-width: 991px)"), "mobile" == i && (i =
-                                                        "(max-width:767px)"), T = "", -1 != i.indexOf("and") && (T =
+                                                "(max-width:767px)"), T = "", -1 != i.indexOf("and") && (T =
                                                         " disabled-media-line"), b = i.replace(/desktop/i, qi.all_devices), _ = e[n],
                                                 S = Ya(i), !1 === S ? "all" != i && "desktop" != i ? A =
-                                                " title='Unknown Media Query'" : A = "" : (A = Ha(S), A = " title='" + A + "'"), h = [],
+                                                        " title='Unknown Media Query'" : A = "" : (A = Ha(S), A = " title='" + A + "'"), h = [],
                                                 y = p(d, "[msize=" + i + "]");
                                         for (var s = 0; s < y.length; s++)
                                                 if ((u = Ut(y[s]), y[s] = y[s].replace(
-                                                                /(body)?\.yp-selector-(hover|focus|link|visited|active|checked|disabled|enabled|invalid|valid)(.*?){/g,
-                                                                function(e) {
-                                                                        var t = e.match(
-                                                                                        /\.yp-selector-(hover|focus|link|visited|active|checked|disabled|enabled|invalid|valid)/g)[
-                                                                                        0].replace(/(body)?\.yp-selector-/g,
+                                                        /(body)?\.yp-selector-(hover|focus|link|visited|active|checked|disabled|enabled|invalid|valid)(.*?){/g,
+                                                        function (e) {
+                                                                var t = e.match(
+                                                                        /\.yp-selector-(hover|focus|link|visited|active|checked|disabled|enabled|invalid|valid)/g)[
+                                                                        0].replace(/(body)?\.yp-selector-/g,
                                                                                 ""),
-                                                                                a = e.replace(
-                                                                                        /(body)?\.yp-selector-(hover|focus|link|visited|active|checked|disabled|enabled|invalid|valid)/g,
-                                                                                        "");
-                                                                        return " " != a[0] && (a = "body" + a), a = a.trim()
-                                                                                .replace(/\{/g, "") + ":" + t + "{", a
-                                                                }), r = Ut(y[s]), "YPtoAddBreakpoint" != r) && -1 == h.indexOf(r) &&
+                                                                        a = e.replace(
+                                                                                /(body)?\.yp-selector-(hover|focus|link|visited|active|checked|disabled|enabled|invalid|valid)/g,
+                                                                                "");
+                                                                return " " != a[0] && (a = "body" + a), a = a.trim()
+                                                                        .replace(/\{/g, "") + ":" + t + "{", a
+                                                        }), r = Ut(y[s]), "YPtoAddBreakpoint" != r) && -1 == h.indexOf(r) &&
                                                         null != r && !1 != r && "" != r) {
                                                         h.push(r), D = "", B == r && (D = " active-view-group focus"), l = xi(u, !0, !0,
-                                                                        !0, !0), m = Ai(r, !1), f = "", !1 == Ca(l, !0, !1, !1) && (f =
+                                                                !0, !0), m = Ai(r, !1), f = "", !1 == Ca(l, !0, !1, !1) && (f =
                                                                         " unavailable-view-group"), t +=
                                                                 "<div class='selector-group selector-group-visible" + D + "" + f +
                                                                 "' data-view-selector='" + u + "' data-clean-selector='" + l +
@@ -3442,42 +3518,42 @@
                                                                 T + "'" + A + ">" + b + "</div><span class='source-view'>" + _ +
                                                                 ".css</span><div class='wyp-clear'></div></div>", t +=
                                                                 "<div class='css-selector-open'><span class='selector-view'><span>" + r
-                                                                .replace(/\.yp_onscreen/g, ":yp-onscreen").replace(/\.yp_focus/g,
-                                                                        ":yp-focus").replace(/\.yp_hover/g, ":yp-hover").replace(
-                                                                        /\.yp_click/g, ":yp-click") + "</span><i>{</i></span></div>",
+                                                                        .replace(/\.yp_onscreen/g, ":yp-onscreen").replace(/\.yp_focus/g,
+                                                                                ":yp-focus").replace(/\.yp_hover/g, ":yp-hover").replace(
+                                                                                        /\.yp_click/g, ":yp-click") + "</span><i>{</i></span></div>",
                                                                 t += "<div class='css-rule-group'>", c = p(d, "[selector=" + gi(u) +
                                                                         "][msize=" + i + "]");
                                                         for (var o = 0; o < c.length; o++)(k = /^(.*?):(.*?)$/i.exec(Xt(c[o])), null !=
                                                                 k) && (z = k[1], -1 == z.indexOf("-webkit-")) && (O = k[2], t +=
-                                                                "<div class=\"css-rule-view\" data-view-rule=\"" + z +
-                                                                "\"><label class=\"css-rule-label\"><input type=\"checkbox\" checked=\"checked\"><span class=\"rule-checkbox\"></span><span class=\"view-rule\">" +
-                                                                z + ":</span></label><span class=\"view-rule-value\">" + O +
-                                                                "</span><input class=\"value-input\" type=\"text\" /><span class=\"rule-end\">;</span></div>"
+                                                                        "<div class=\"css-rule-view\" data-view-rule=\"" + z +
+                                                                        "\"><label class=\"css-rule-label\"><input type=\"checkbox\" checked=\"checked\"><span class=\"rule-checkbox\"></span><span class=\"view-rule\">" +
+                                                                        z + ":</span></label><span class=\"view-rule-value\">" + O +
+                                                                        "</span><input class=\"value-input\" type=\"text\" /><span class=\"rule-end\">;</span></div>"
                                                                 );
                                                         t += "</div>", t += "<div class='css-selector-close'>}</div>", t +=
                                                                 "</div></div>"
                                                 }
                                 })
                         } return o("#vsl-css-co").html(t), 0 == o(".selector-group").length && "" == o("#visual-rule-filter").val() ? (o(
-                        "#view-no-item p").text(qi.manager_msg15), o("#view-no-item").show(), !1) : void(Pt(), o("#vsl-css-vi").attr(
-                        "data-current-type", E()), o(".view-media-line").tooltip("destroy"), o(
-                        ".selector-group:not([data-view-size='desktop']) .view-media-line").tooltip({
-                        placement: "bottom",
-                        template: "<div class=\"tooltip small-tooltip\"><div class=\"tooltip-arrow\"></div><div class=\"tooltip-inner\"></div></div>",
-                        container: "#vsl-css-co",
-                        delay: {
-                                show: 50,
-                                hide: 0
-                        }
-                }))
+                                "#view-no-item p").text(qi.manager_msg15), o("#view-no-item").show(), !1) : void (Pt(), o("#vsl-css-vi").attr(
+                                        "data-current-type", E()), o(".view-media-line").tooltip("destroy"), o(
+                                                ".selector-group:not([data-view-size='desktop']) .view-media-line").tooltip({
+                                                        placement: "bottom",
+                                                        template: "<div class=\"tooltip small-tooltip\"><div class=\"tooltip-arrow\"></div><div class=\"tooltip-inner\"></div></div>",
+                                                        container: "#vsl-css-co",
+                                                        delay: {
+                                                                show: 50,
+                                                                hide: 0
+                                                        }
+                                                }))
         }
 
         function Nt(e) {
                 (null == e || null == e) && (e = E());
                 for (var t = {
-                                selectors: [],
-                                rules: []
-                        }, a = window.ypData["wyp-need-to-process"], n = 0, s; n < an.styleSheets.length; n++) {
+                        selectors: [],
+                        rules: []
+                }, a = window.ypData["wyp-need-to-process"], n = 0, s; n < an.styleSheets.length; n++) {
                         var r;
                         try {
                                 r = o(an.styleSheets[n].ownerNode)
@@ -3498,7 +3574,7 @@
                 var l, d, p, c, u;
                 for (n = 0; n < s.cssRules.length; n++)
                         if (l = s.cssRules[n], d = l.selectorText, J(d) || (t.selectors.push(d), t.rules.push(l.style.length)), u = l.conditionText, !J(
-                                        u))
+                                u))
                                 for (var m = 0; m < l.cssRules.length; m++)(p = l.cssRules[m], c = p.selectorText, !J(c)) && (t.selectors.push(c), t
                                         .rules.push(p.style.length));
                 return t
@@ -3551,22 +3627,22 @@
                         h = [],
                         y, w, v, x, k, C, z, O, D, T, E;
                 if (0 < Gi.find("#wyp-live-css-data").length) w = Gi.find("#wyp-live-css-data").text(), v = za(w, !1), w = za(w, !0), x = w.split("}"),
-                        y = "all", o.each(x, function(e, a) {
+                        y = "all", o.each(x, function (e, a) {
                                 if (a += "}", !1 == f.test(a)) return !0;
                                 var i = a.match(/\{(.*?)\}$/m)[0].toString().replace(/(^\{|\}$)/g, "").trim();
-                                if (D = hi(i.split(";")), o.each(D, function(e, a) {
-                                                return "" == a || void(a.split(":")[0].toString().trim() == t && (z = a.replace(
-                                                        /^(.*?):(.*?)$/g, "$2").trim()))
-                                        }), k = Ut(a), !1 == Ca(k, !0, !1, !1)) return !0;
+                                if (D = hi(i.split(";")), o.each(D, function (e, a) {
+                                        return "" == a || void (a.split(":")[0].toString().trim() == t && (z = a.replace(
+                                                /^(.*?):(.*?)$/g, "$2").trim()))
+                                }), k = Ut(a), !1 == Ca(k, !0, !1, !1)) return !0;
                                 if (C = Gi.find(k), !1 == C.hasClass("wyp-selected")) return !0;
                                 if ("" != r && -1 == k.indexOf(".yp-selector-"))
                                         if (-1 != k.indexOf("yp_hover") && -1 != r.indexOf("hover"));
                                         else if (-1 != k.indexOf("yp_focus") && -1 != r.indexOf("focus"));
-                                else return !0;
+                                        else return !0;
                                 g.push(y), h.push(k + "{" + t + ":" + z + "}")
-                        }), O = v.match(/@media(.*?){(.*?)}}/g), null != O && o.each(O, function(e, a) {
+                        }), O = v.match(/@media(.*?){(.*?)}}/g), null != O && o.each(O, function (e, a) {
                                 if (y = o.trim(a.match(/@media(.*?){/g).toString().replace(/(\{|@media(\s+)?)/g, "")), "desktop" == y && (y =
-                                                "all"), !nn.matchMedia(y).matches) return !0;
+                                        "all"), !nn.matchMedia(y).matches) return !0;
                                 if (A())
                                         if (0 < o(".breakpoint-bar .focus").length) {
                                                 var i = Ya(y),
@@ -3574,18 +3650,18 @@
                                                 if (!1 !== i && !1 !== n && i != n) return !0
                                         } else if (0 == o(".breakpoint-bar .focus").length) return !0;
                                 a = a.match(/\{(.*?)\}$/g)[0].toString().replace(/(^\{|\}\}$)/g, "").trim() + "}", x = a.split("}"), o.each(x,
-                                        function(e, a) {
+                                        function (e, a) {
                                                 if (a += "}", !1 == f.test(a)) return !0;
                                                 var i = a.match(/\{(.*?)\}$/m)[0].toString().replace(/(^\{|\}$)/g, "").trim();
-                                                if (D = hi(i.split(";")), o.each(D, function(e, a) {
-                                                                return "" == a || void(a.split(":")[0].toString().trim() == t &&
-                                                                        (z = a.replace(/^(.*?):(.*?)$/g, "$2").trim()))
-                                                        }), k = Ut(a), !1 == Ca(k, !0, !1, !1)) return !0;
+                                                if (D = hi(i.split(";")), o.each(D, function (e, a) {
+                                                        return "" == a || void (a.split(":")[0].toString().trim() == t &&
+                                                                (z = a.replace(/^(.*?):(.*?)$/g, "$2").trim()))
+                                                }), k = Ut(a), !1 == Ca(k, !0, !1, !1)) return !0;
                                                 if (C = Gi.find(k), !1 == C.hasClass("wyp-selected")) return !0;
                                                 if ("" != r && -1 == k.indexOf(".yp-selector-"))
                                                         if (-1 != k.indexOf("yp_hover") && -1 != r.indexOf("hover"));
                                                         else if (-1 != k.indexOf("yp_focus") && -1 != r.indexOf("focus"));
-                                                else return !0;
+                                                        else return !0;
                                                 g.push(y), h.push(k + "{" + t + ":" + z + "}")
                                         })
                         });
@@ -3602,11 +3678,11 @@
                                                                 if (!1 !== B && !1 !== M && B != M) continue
                                                         } else if (0 == o(".breakpoint-bar .focus").length) continue;
                                                 if ((w = jt(w), k = Ut(w), !1 != Ca(k, !0, !1, !1)) && (C = Gi.find(k), !1 != C.hasClass(
-                                                                "wyp-selected"))) {
+                                                        "wyp-selected"))) {
                                                         if ("" != r && -1 == k.indexOf(".yp-selector-"))
                                                                 if (-1 != k.indexOf("yp_hover") && -1 != r.indexOf("hover"));
                                                                 else if (-1 != k.indexOf("yp_focus") && -1 != r.indexOf("focus"));
-                                                        else continue;
+                                                                else continue;
                                                         k == Ut(h[E]) && h.pop(), g.push(y), h.push(w)
                                                 }
                                         }
@@ -3618,23 +3694,23 @@
                         for (E = 0; E < g.length; E++)
                                 if (!(nn.matchMedia(g[E]).matches && "all" != g[E])) "all" == g[E] && !1 == A() && (Z = !0);
                                 else if (P = Ya(Fe()), R = Ya(g[E]), !1 !== P && !1 !== R && P == R) {
-                                Z = !0;
-                                break
-                        }
+                                        Z = !0;
+                                        break
+                                }
                         return Z
                 }
                 if (0 < h.length) {
                         var I = "<style id=\"wyp-calcature-style\">" + _a() + "{outline:unset;}",
                                 Y;
-                        o.each(h, function(e, a) {
+                        o.each(h, function (e, a) {
                                 "all" != g[e] && (I += "@media " + g[e] + "{"), Y = /\!important/g.test(a) ? " !important" : "",
                                         /\:(.*?);/g.test(a) ? I += a.replace(/\:(.*?);/g, ":" + (e + 1) + "px solid transparent" + Y +
                                                 ";") : /\:(.*?)}/g.test(a) && (I += a.replace(/\:(.*?)}/g, ":" + (e + 1) +
-                                                "px solid transparent" + Y + ";}").replace("}}", "}")), I = I.replace("{" + t + ":",
-                                                "{outline:"), "all" != g[e] && (I += "}")
+                                                        "px solid transparent" + Y + ";}").replace("}}", "}")), I = I.replace("{" + t + ":",
+                                                                "{outline:"), "all" != g[e] && (I += "}")
                         }), I += "</style>", Ji.append(I)
                 }
-                return setTimeout(function() {
+                return setTimeout(function () {
                         if (T = 0 < h.length && void 0 !== _() ? parseInt(_().css("outline-width")) - 1 : -1, !1 != d) 0 > T ? s
                                 .resolve(!1) : s.resolve(g[T]);
                         else if (0 > T) s.resolve(_().css(t));
@@ -3684,14 +3760,14 @@
         function qt(e) {
                 var t = null;
                 return e = e.replace(/\-webkit\-/g, ""), -1 != e.indexOf("-transform") && "text-transform" != e ? (t = e.replace(/-transform/g, ""), e =
-                                "transform", t = t.replace(/\-/g, "")) : -1 == e.indexOf("-backdrop-filter") ? -1 != e.indexOf("-filter") && -1 === e
-                        .indexOf("backdrop-filter") ? (t = e.replace(/-filter/g, ""), e = "filter") : -1 == e.indexOf("box-shadow-") ?
-                        "justify-content1" == e && (e = "justify-content") : (t = e.replace(/box-shadow-/g, ""), e = "box-shadow") : (t = e.replace(
-                                /-backdrop-filter/g, ""), e = "backdrop-filter"), [e, t]
+                        "transform", t = t.replace(/\-/g, "")) : -1 == e.indexOf("-backdrop-filter") ? -1 != e.indexOf("-filter") && -1 === e
+                                .indexOf("backdrop-filter") ? (t = e.replace(/-filter/g, ""), e = "filter") : -1 == e.indexOf("box-shadow-") ?
+                                "justify-content1" == e && (e = "justify-content") : (t = e.replace(/box-shadow-/g, ""), e = "box-shadow") : (t = e.replace(
+                                        /-backdrop-filter/g, ""), e = "backdrop-filter"), [e, t]
         }
 
         function $t(e, t, i) {
-                var n = [e, t, i].map(function(e) {
+                var n = [e, t, i].map(function (e) {
                         return e /= 255, .03928 >= e ? e / 12.92 : Math.pow((e + .055) / 1.055, 2.4)
                 });
                 return .2126 * n[0] + .7152 * n[1] + .0722 * n[2]
@@ -3709,7 +3785,7 @@
 
         function Jt(e, t) {
                 var a, i, n;
-                return e.parents().each(function() {
+                return e.parents().each(function () {
                         return (n = o(this), i = n.css("background-image"), a = n.css("background-color"), "none" == i) && (
                                 "rgba(0, 0, 0, 0)" == a || "rgba(0,0,0,0)" == a || "transparent" == a || (t = n.css(
                                         "background-color"), !1))
@@ -3756,13 +3832,13 @@
                         a = e.css("background-color");
                 if ("none" != e.css("background-image")) return "<span class='accessibility-unknown-badge'>Unknown</span>";
                 if (("rgba(0, 0, 0, 0)" == a || "rgba(0,0,0,0)" == a || "transparent" == a) && (a = "transparent", "fixed" != e.css("position") &&
-                                "absolute" != e.css("position") && (a = Jt(e, a)), "transparent" == a))
-                return "<span class='accessibility-unknown-badge'>Unknown</span>";
+                        "absolute" != e.css("position") && (a = Jt(e, a)), "transparent" == a))
+                        return "<span class='accessibility-unknown-badge'>Unknown</span>";
                 if (-1 != a.indexOf("rgba") && 0 < e.parent().length && "none" == e.css("background-image")) {
                         var i, n, s, o;
                         if (i = a.replace(/(rgba|rgb|\(|\)|\s)/g, "").split(","), n = e.parent().css("background-color"), ("rgba(0, 0, 0, 0)" == n ||
-                                        "rgba(0,0,0,0)" == n || "transparent" == n) && (n = "transparent", n = Jt(e, n)), "transparent" != n && -1 == n
-                                .indexOf("rgba")) {
+                                "rgba(0,0,0,0)" == n || "transparent" == n) && (n = "transparent", n = Jt(e, n)), "transparent" != n && -1 == n
+                                        .indexOf("rgba")) {
                                 var r = n.replace(/(rgba|rgb|\(|\)|\s)/g, "").split(",");
                                 s = {
                                         r: i[0],
@@ -3804,8 +3880,8 @@
         function sa() {
                 if (C()) {
                         o(".wyp-group-edited").removeClass("wyp-group-edited"), o(".reset-enable").removeClass("reset-enable"), Ke(), o(
-                                        ".property-responsive").removeClass("property-responsive"), tn.removeClass("node-has-other-screen-edits"), tn
-                                .removeAttr("node-edits-screen");
+                                ".property-responsive").removeClass("property-responsive"), tn.removeClass("node-has-other-screen-edits"), tn
+                                        .removeAttr("node-edits-screen");
                         var e = tn.hasClass("property-responsive-open"),
                                 t = null,
                                 n, s, r, l;
@@ -3835,9 +3911,9 @@
                                                 if (h = d.cssRules[m], w = h.selectorText, !J(w)) {
                                                         var k = p;
                                                         if (-1 != w.indexOf("yp_hover") && -1 != p.indexOf("yp-selector-hover") && (p = p.replace(
-                                                                        /\.yp-selector-hover/g, "")), -1 != w.indexOf("yp_focus") && -1 != p.indexOf(
+                                                                /\.yp-selector-hover/g, "")), -1 != w.indexOf("yp_focus") && -1 != p.indexOf(
                                                                         "yp-selector-focus") && (p = p.replace(/\.yp-selector-focus/g, "")), w = w
-                                                                .replace(/(\.|\:)(yp(-|_)onscreen|yp(-|_)hover|yp(-|_)focus|yp(-|_)click)/g, ""), !1 ==
+                                                                                .replace(/(\.|\:)(yp(-|_)onscreen|yp(-|_)hover|yp(-|_)focus|yp(-|_)click)/g, ""), !1 ==
                                                                 Ca(w, !0, !1, !1)) continue;
                                                         if (_ = Gi.find(w), !1 == _.hasClass("wyp-selected")) continue;
                                                         if (!1 == Ge(p, w)) continue;
@@ -3846,12 +3922,12 @@
                                                 if (g = h.conditionText, !J(g)) {
                                                         for (var z = 0; z < h.cssRules.length; z++)
                                                                 if ((y = h.cssRules[z], v = y.selectorText, !J(v)) && (v = v.replace(
-                                                                                /(\.|\:)(yp(-|_)onscreen|yp(-|_)hover|yp(-|_)focus|yp(-|_)click)/g,
-                                                                                ""), !1 != Ca(v, !0, !1, !1)) && (_ = Gi.find(v), !1 != _.hasClass(
+                                                                        /(\.|\:)(yp(-|_)onscreen|yp(-|_)hover|yp(-|_)focus|yp(-|_)click)/g,
+                                                                        ""), !1 != Ca(v, !0, !1, !1)) && (_ = Gi.find(v), !1 != _.hasClass(
                                                                                 "wyp-selected")) && !1 != Ge(p, v))
-                                                                        for (r = o.map(y.style, function(e) {
-                                                                                        return [e]
-                                                                                }), n = 0; n < r.length; n++)
+                                                                        for (r = o.map(y.style, function (e) {
+                                                                                return [e]
+                                                                        }), n = 0; n < r.length; n++)
                                                                                 if (r[n] = na(r[n]), l = y.style[r[n]], "--animation-trigger-repeat" ==
                                                                                         r[n] && (l = y.style.getPropertyValue(
                                                                                                 "--animation-trigger-repeat")), !ra(r, n, l, y.style)) {
@@ -3865,59 +3941,59 @@
                                                                                                 T = 0 < L.length ? "max-width" == o(".media-control")
                                                                                                         .attr("data-code") ? T + "<" + L.attr(
                                                                                                                 "data-breakpoint") : T + ">" + L.attr(
-                                                                                                                "data-breakpoint") : "max-width" == o(
-                                                                                                                ".media-control").attr("data-code") ?
+                                                                                                                        "data-breakpoint") : "max-width" == o(
+                                                                                                                                ".media-control").attr("data-code") ?
                                                                                                         T + "<" + parseInt(o("#iframe").width()) : T +
                                                                                                         ">" + parseInt(o("#iframe").width()), !1 !==
                                                                                                         D && !1 !== T && (D = D, T = T.toString(), D ==
                                                                                                                 T ? (s.addClass("reset-enable"), Je(r[
-                                                                                                                                n]), s.parents("li")
-                                                                                                                        .find("h3").addClass(
-                                                                                                                                "wyp-group-edited")) : -
-                                                                                                                1 == r[n].indexOf("box-shadow") && (s
-                                                                                                                        .addClass(
-                                                                                                                        "property-responsive"), tn
-                                                                                                                        .addClass(
-                                                                                                                                "node-has-other-screen-edits"
-                                                                                                                                ), O = tn.attr(
-                                                                                                                                "node-edits-screen"),
-                                                                                                                        void 0 !== O && -1 === O
-                                                                                                                        .indexOf(D) ? O += "," + D : O =
-                                                                                                                        D, tn.attr("node-edits-screen",
-                                                                                                                                O)))
+                                                                                                                        n]), s.parents("li")
+                                                                                                                                .find("h3").addClass(
+                                                                                                                                        "wyp-group-edited")) : -
+                                                                                                                                        1 == r[n].indexOf("box-shadow") && (s
+                                                                                                                                                .addClass(
+                                                                                                                                                        "property-responsive"), tn
+                                                                                                                                                                .addClass(
+                                                                                                                                                                        "node-has-other-screen-edits"
+                                                                                                                                                                ), O = tn.attr(
+                                                                                                                                                                        "node-edits-screen"),
+                                                                                                                                                void 0 !== O && -1 === O
+                                                                                                                                                        .indexOf(D) ? O += "," + D : O =
+                                                                                                                                                D, tn.attr("node-edits-screen",
+                                                                                                                                                        O)))
                                                                                         } else s.addClass("property-responsive"), tn.addClass(
-                                                                                                        "node-has-other-screen-edits"), O = tn.attr(
+                                                                                                "node-has-other-screen-edits"), O = tn.attr(
                                                                                                         "node-edits-screen"), void 0 !== O && -1 === O
-                                                                                                .indexOf(D) ? O += "," + D : O = D, tn.attr(
-                                                                                                        "node-edits-screen", O);
+                                                                                                                .indexOf(D) ? O += "," + D : O = D, tn.attr(
+                                                                                                                        "node-edits-screen", O);
                                                                                         var B = Ya(g);
                                                                                         !1 !== B && t == r[n] && o(
                                                                                                 "#property-responsive-menu .pr-res-ite[data-responsive-size='" +
                                                                                                 B + "']").attr("data-info", "Edited")
                                                                                 }
                                                 } else
-                                                        for (r = o.map(h.style, function(e) {
-                                                                        return [e]
-                                                                }), n = 0; n < r.length; n++)(r[n] = na(r[n]), l = h.style[r[n]],
+                                                        for (r = o.map(h.style, function (e) {
+                                                                return [e]
+                                                        }), n = 0; n < r.length; n++)(r[n] = na(r[n]), l = h.style[r[n]],
                                                                 "--animation-trigger-repeat" == r[n] && (l = h.style.getPropertyValue(
                                                                         "--animation-trigger-repeat")), !ra(r, n, l, h.style)) && (r[n] = r[n]
-                                                                .replace(/\-passed/g, ""), s = o("#" + r[n] + "-group"), t == r[n] && o(
-                                                                        "#property-responsive-menu .pr-res-ite[data-responsive-size='all']")
-                                                                .attr("data-info", "Edited"), A() && -1 == r[n].indexOf("-box-shadow") && (s
-                                                                        .addClass("property-responsive"), tn.addClass(
-                                                                                "node-has-other-screen-edits")), A() || (s.addClass(
-                                                                        "reset-enable"), Je(r[n])), !1 == A() && -1 == r[n].indexOf(
-                                                                        "-box-shadow") && s.parents("li").find("h3").addClass(
-                                                                        "wyp-group-edited"))
+                                                                                .replace(/\-passed/g, ""), s = o("#" + r[n] + "-group"), t == r[n] && o(
+                                                                                        "#property-responsive-menu .pr-res-ite[data-responsive-size='all']")
+                                                                                        .attr("data-info", "Edited"), A() && -1 == r[n].indexOf("-box-shadow") && (s
+                                                                                                .addClass("property-responsive"), tn.addClass(
+                                                                                                        "node-has-other-screen-edits")), A() || (s.addClass(
+                                                                                                                "reset-enable"), Je(r[n])), !1 == A() && -1 == r[n].indexOf(
+                                                                                                                        "-box-shadow") && s.parents("li").find("h3").addClass(
+                                                                                                                                "wyp-group-edited"))
                                         }
                         } else {
                                 var M, Z, P;
                                 P = o(".scene-active").attr("data-scene"), M = Gi.find("#wyp-anim-scenes #" + P + " style"), r = [];
                                 var R = [];
-                                for (M.each(function() {
-                                                return Z = o(this), l = Z.text(), !!J(l) || void(r.push(qt(Z.attr("data-rule"))[0]), R.push(Vt(
-                                                        l)))
-                                        }), n = 0; n < r.length; n++) - 1 == r[n].indexOf("-passed") && (l = R[n], ra(r, n, l, R)) || (r[n] = r[n]
+                                for (M.each(function () {
+                                        return Z = o(this), l = Z.text(), !!J(l) || void (r.push(qt(Z.attr("data-rule"))[0]), R.push(Vt(
+                                                l)))
+                                }), n = 0; n < r.length; n++) - 1 == r[n].indexOf("-passed") && (l = R[n], ra(r, n, l, R)) || (r[n] = r[n]
                                         .replace(/\-passed/g, ""), s = o("#" + r[n] + "-group"), s.addClass("reset-enable"), Je(r[n]), -1 == r[
                                                 n].indexOf("-box-shadow") && s.parents("li").find("h3").addClass("wyp-group-edited"))
                         }
@@ -3926,16 +4002,16 @@
 
         function oa(e, t, a, i) {
                 if (-1 == t.indexOf("border-" + i + "-passed") && (e == "border-top-" + i || e == "border-right-" + i || e == "border-bottom-" + i ||
-                                e == "border-left-" + i) && a["border-top-" + i] == a["border-left-" + i] && a["border-right-" + i] == a[
-                                "border-bottom-" + i] && a["border-top-" + i] == a["border-bottom-" + i] && t.push("border-" + i + "-passed"), -1 != t
-                        .indexOf("border-" + i + "-passed")) {
+                        e == "border-left-" + i) && a["border-top-" + i] == a["border-left-" + i] && a["border-right-" + i] == a[
+                        "border-bottom-" + i] && a["border-top-" + i] == a["border-bottom-" + i] && t.push("border-" + i + "-passed"), -1 != t
+                                .indexOf("border-" + i + "-passed")) {
                         if (e == "border-top-" + i) return !0;
                         if (e == "border-left-" + i) return !0;
                         if (e == "border-right-" + i) return !0;
                         if (e == "border-bottom-" + i) return !0
                 } else e == "border-top-" + i && t.push("border-top-" + i + "-passed"), e == "border-left-" + i && t.push("border-left-" + i +
                         "-passed"), e == "border-right-" + i && t.push("border-right-" + i + "-passed"), e == "border-bottom-" + i && t.push(
-                        "border-bottom-" + i + "-passed")
+                                "border-bottom-" + i + "-passed")
         }
 
         function ra(e, t, a, i) {
@@ -3951,34 +4027,34 @@
                         if ("flex-grow" == n || "flex-basis" == n || "flex-shrink" == n) return e.push("flex-passed"), !0;
                         if ("transform" == n && "none" != a) return /scale\(/gi.test(a) && e.push("scale-" + n + "-passed"), /rotate\(/gi.test(a) && e
                                 .push("rotate-" + n + "-passed"), /rotatex\(/gi.test(a) && e.push("rotatex-" + n + "-passed"), /rotatey\(/gi
-                                .test(a) && e.push("rotatey-" + n + "-passed"), /rotatez\(/gi.test(a) && e.push("rotatez-" + n + "-passed"),
+                                        .test(a) && e.push("rotatey-" + n + "-passed"), /rotatez\(/gi.test(a) && e.push("rotatez-" + n + "-passed"),
                                 /translatex\(/gi.test(a) && e.push("translate-x-" + n + "-passed"), /translatey\(/gi.test(a) && e.push(
                                         "translate-y-" + n + "-passed"), /skewx\(/gi.test(a) && e.push("skew-x-" + n + "-passed"), /skewy\(/gi
-                                .test(a) && e.push("skew-y-" + n + "-passed"), !0;
+                                                .test(a) && e.push("skew-y-" + n + "-passed"), !0;
                         if ("filter" == n && "none" != a) return /blur\(/gi.test(a) && e.push("blur-" + n + "-passed"), /brightness\(/gi.test(a) && e
                                 .push("brightness-" + n + "-passed"), /contrast\(/gi.test(a) && e.push("contrast-" + n + "-passed"),
                                 /grayscale\(/gi.test(a) && e.push("grayscale-" + n + "-passed"), /invert\(/gi.test(a) && e.push("invert-" + n +
                                         "-passed"), /hue-rotate\(/gi.test(a) && e.push("hue-rotate-" + n + "-passed"), /saturate\(/gi.test(a) &&
                                 e.push("saturate-" + n + "-passed"), /sepia\(/gi.test(a) && e.push("sepia-" + n + "-passed"), !0;
                         if ("backdrop-filter" == n && "none" != a) return /blur\(/gi.test(a) && e.push("blur-" + n + "-passed"), /brightness\(/gi.test(
-                                        a) && e.push("brightness-" + n + "-passed"), /contrast\(/gi.test(a) && e.push("contrast-" + n +
+                                a) && e.push("brightness-" + n + "-passed"), /contrast\(/gi.test(a) && e.push("contrast-" + n +
                                         "-passed"), /grayscale\(/gi.test(a) && e.push("grayscale-" + n + "-passed"), /invert\(/gi.test(a) && e
-                                .push("invert-" + n + "-passed"), /hue-rotate\(/gi.test(a) && e.push("hue-rotate-" + n + "-passed"),
+                                                .push("invert-" + n + "-passed"), /hue-rotate\(/gi.test(a) && e.push("hue-rotate-" + n + "-passed"),
                                 /saturate\(/gi.test(a) && e.push("saturate-" + n + "-passed"), /sepia\(/gi.test(a) && e.push("sepia-" + n +
                                         "-passed"), !0;
                         if ("box-shadow" == n) {
                                 var l, d;
                                 if (l = o("#wyp-box-shadow-color").val(), null != l && "" != l && -1 != l.indexOf("#") && (l = Ri(l)), d = Ri(Pi(da(
-                                                "color"))), null != l && (l = l.replace(/\s+/g, "")), null != d && (d = d.replace(/\s+/g, "")), l !=
+                                        "color"))), null != l && (l = l.replace(/\s+/g, "")), null != d && (d = d.replace(/\s+/g, "")), l !=
                                         d && (a = a.replace(/(rgba\(0\,0\,0\,0\)|rgba\(0\, 0\, 0\, 0\))/g, ""), (-1 != a.indexOf("#") || -1 != a
                                                 .indexOf("rgb")) && e.push(n + "-color-passed")), -1 == a.indexOf("inset") ? "none" == a && o(
-                                                "#box-shadow-inset-inset").parent().hasClass("active") && e.push(n + "-inset-passed") : e.push(n +
-                                                "-inset-passed"), "none" != a) {
+                                                        "#box-shadow-inset-inset").parent().hasClass("active") && e.push(n + "-inset-passed") : e.push(n +
+                                                                "-inset-passed"), "none" != a) {
                                         var p = o.trim(a.replace(/rgb(.*?)\((.*?)\) /g, "").replace(/ rgb(.*?)\((.*?)\)/g, "").replace(/inset /g, "")
                                                 .replace(/ inset/g, ""));
                                         0 != mi(p.split(" ")[0]) && e.push(n + "-horizontal-passed"), 0 != mi(p.split(" ")[1]) && e.push(n +
                                                 "-vertical-passed"), 0 != mi(p.split(" ")[2]) && e.push(n + "-blur-radius-passed"), 0 != mi(p
-                                                .split(" ")[3]) && e.push(n + "-spread-passed")
+                                                        .split(" ")[3]) && e.push(n + "-spread-passed")
                                 }
                                 return !0
                         }
@@ -3988,7 +4064,7 @@
         function la(e) {
                 var t = [],
                         a, i;
-                e.find(".this-grid-input").each(function() {
+                e.find(".this-grid-input").each(function () {
                         a = o(this).val().trim(), i = o(this).next().find(".grid-format").val().trim(), "auto" == i || "" == a ? t.push(
                                 "auto") : t.push(a + i)
                 }), t = t.join(" "), e.parent().find(".gr-bu-in").val(t).trigger("keyup"), o.throttle(Be(), 32)
@@ -3998,7 +4074,7 @@
                 var a = new Date().getTime();
                 return void 0 !== On && 300 >= a - On ? window.cachedCSS.getPropertyValue(e) : (On = new Date().getTime(), window.cachedCSS = void 0 ===
                         t ? window.getComputedStyle(_().get(0), null) : window.getComputedStyle(t.get(0), null), window.cachedCSS
-                        .getPropertyValue(e))
+                                .getPropertyValue(e))
         }
 
         function pa(e, t, i) {
@@ -4014,65 +4090,65 @@
                 var c = "",
                         u;
                 u = i && i.styles ? i.styles : a(null, !0), 0 < p(u, "[selector=" + gi(t + ".yp_onscreen") + "][msize=" + d + "]").length && (c =
-                                "yp_onscreen"), 0 < p(u, "[selector=" + gi(t + ".yp_click") + "][msize=" + d + "]").length && (c = "yp_click"), 0 < p(u,
+                        "yp_onscreen"), 0 < p(u, "[selector=" + gi(t + ".yp_click") + "][msize=" + d + "]").length && (c = "yp_click"), 0 < p(u,
                                 "[selector=" + gi(t + ".yp_hover") + "][msize=" + d + "]").length && (c = "yp_hover"), 0 < p(u, "[selector=" + gi(t +
-                                ".yp_focus") + "][msize=" + d + "]").length && (c = "yp_focus"), Ji.hasClass("yp-selector-hover") && "" == c && (c =
-                                "yp_hover"), Ji.hasClass("yp-selector-focus") && "" == c && (c = "yp_focus"), (J(c) || "" == c) && (c = "yp_onscreen"),
+                                        ".yp_focus") + "][msize=" + d + "]").length && (c = "yp_focus"), Ji.hasClass("yp-selector-hover") && "" == c && (c =
+                                                "yp_hover"), Ji.hasClass("yp-selector-focus") && "" == c && (c = "yp_focus"), (J(c) || "" == c) && (c = "yp_onscreen"),
                         "cursor" == e && Ji.addClass("wyp-imp-chk");
                 var m = "",
                         f = Ft(t, e, [!1, !1], u);
-                f.always(function(s) {
+                f.always(function (s) {
                         !1 !== s && (m = s);
                         var d = qt(e)[0];
                         ("color" == e || "background-color" == e || "background-image" == e || "box-shadow" == d || "border-color" ==
                                 e || "text-shadow" == e || -1 != d.indexOf("-radius") || "filter" == d || "backdrop-filter" == d) && n
-                                .addClass("wyp-no-wf");
+                                        .addClass("wyp-no-wf");
                         var f, g;
                         "animation-play" != e && "border-width" != e && "border-color" != e && "border-style" != e && (f = da(r, n), g =
-                                        mi(f)), Ft(t, e, [!0, !1], u) && ("inherit" == m || "auto" == m || "unset" == m || "auto" ==
+                                mi(f)), Ft(t, e, [!0, !1], u) && ("inherit" == m || "auto" == m || "unset" == m || "auto" ==
                                         m || "initial" == m ? (f = da(r, n), g = mi(f)) : (f = m, g = mi(f))), J(f) && (f = "", g = mi(
-                                        "")), setTimeout(function() {
-                                        "cursor" == e && Ji.removeClass("wyp-imp-chk")
-                                }, window.YellowDelay), ("top" == e || "left" == e) && "auto" == f && (f = "0px", g = 0),
+                                                "")), setTimeout(function () {
+                                                        "cursor" == e && Ji.removeClass("wyp-imp-chk")
+                                                }, window.YellowDelay), ("top" == e || "left" == e) && "auto" == f && (f = "0px", g = 0),
                                 "border-type" == e && !1 == o("#border-type-group").find(".ra.active").length && (f = "all"),
                                 "background-type" == e && !1 == o("#background-type-group").find(".ra.active").length && (f =
                                         "background");
                         var h;
                         if ("display" == e) {
                                 if (tn.removeClass("wyp-flex-container wyp-grid-element wyp-flex-element"), h = da("display", n), (
-                                                "flex" == h || "inline-flex" == h) && tn.addClass("wyp-flex-container"), ("grid" == h ||
+                                        "flex" == h || "inline-flex" == h) && tn.addClass("wyp-flex-container"), ("grid" == h ||
                                                 "inline-grid" == h) && tn.addClass("wyp-grid-element"), 0 < n.parent().length) {
                                         var y = n.parent().css("display");
                                         ("flex" == y || "inline-flex" == y) && tn.addClass("wyp-flex-element")
                                 }
-                                setTimeout(function() {
+                                setTimeout(function () {
                                         o.throttle(Be(), 32)
                                 }, window.YellowDelay)
                         }
                         "column-count" == e && 0 == g && (g = 1), "spacing-type" == e && !1 == o("#spacing-type-group").find(
-                                        ".ra.active").length && (f = "padding"), "transform-type" == e && !1 == o(
+                                ".ra.active").length && (f = "padding"), "transform-type" == e && !1 == o(
                                         "#transform-type-group").find(".ra.active").length && (f = "move"), "filter-type" == e && !1 ==
-                                o("#filter-type-group").find(".ra.active").length && (f = "color-effects"), "motion-type" == e && !1 ==
-                                o("#motion-type-group").find(".ra.active").length && (f = "animation");
+                                        o("#filter-type-group").find(".ra.active").length && (f = "color-effects"), "motion-type" == e && !1 ==
+                                        o("#motion-type-group").find(".ra.active").length && (f = "animation");
                         var w = fi(f).replace(/(\.|\,)/g, "");
                         ("rgba(0, 0, 0, 0)" == f || "rgba(0,0,0,0)" == f) && (f = "transparent");
                         var v;
                         if ("border-style" == e && null == f && (f = "solid", v = da("borderTopStyle", n), v == da("borderLeftStyle",
-                                        n) && v == da("borderRightStyle", n) && v == da("borderBottomStyle", n) && (f = v)),
+                                n) && v == da("borderRightStyle", n) && v == da("borderBottomStyle", n) && (f = v)),
                                 "border-width" == e && null == f && (f = "0px", g = 0, v = da("borderTopWidth", n), v == da(
                                         "borderLeftWidth", n) && v == da("borderRightWidth", n) && v == da("borderBottomWidth",
-                                        n) && (f = v, g = mi(v))), "border-color" == e && null == f && (f = da("color", n), v = da(
-                                                "borderTopColor", n), v == da("borderLeftColor", n) && v == da("borderRightColor", n) &&
-                                        v == da("borderBottomColor", n) && (f = v)), "margin-left" == e || "margin-right" == e) {
+                                                n) && (f = v, g = mi(v))), "border-color" == e && null == f && (f = da("color", n), v = da(
+                                                        "borderTopColor", n), v == da("borderLeftColor", n) && v == da("borderRightColor", n) &&
+                                                        v == da("borderBottomColor", n) && (f = v)), "margin-left" == e || "margin-right" == e) {
                                 var x = Gi.width(),
                                         _ = parseFloat(da("marginLeft", n)),
                                         k = parseFloat(da("width", n));
                                 x == 2 * _ + k && 0 < _ ? (f = "auto", g = 0) : 0 < n.parent().length && parseFloat(n.parent()
-                                .width()) == 2 * _ + k && 0 < _ && (f = "auto", g = 0)
+                                        .width()) == 2 * _ + k && 0 < _ && (f = "auto", g = 0)
                         }
                         if ("text-align" == e && "start" == f && (f = "left"), "animation-play" == e && (f = c, "yp_onscreen" == c ||
-                                        "yp-onscreen" == c ? o("#--animation-trigger-repeat-group").addClass("hidden-option") : o(
-                                                "#--animation-trigger-repeat-group").removeClass("hidden-option")),
+                                "yp-onscreen" == c ? o("#--animation-trigger-repeat-group").addClass("hidden-option") : o(
+                                        "#--animation-trigger-repeat-group").removeClass("hidden-option")),
                                 "--animation-trigger-repeat" == e && "" == f && (f = "1", g = 1), "animation-name" == e && "none" !=
                                 f && "animationGeneratorTestAnimate" != f) {
                                 window.ypData["wyp-force-hide-select-ui"] = !0, Ji.addClass("wyp-hid-bor-n"), o(".anim-player-icon")
@@ -4081,24 +4157,24 @@
                                         z = n.css("animationDelay"),
                                         O = ft(C, z);
                                 z = !1 === O ? J(z) ? 0 : Wt(z) : O, C = J(C) ? 1e3 : Wt(C), C = parseFloat(C) + parseFloat(z), 0 ===
-                                        C && (C = 1e3), C += 100, Yi(), window.animationTimer2 = setTimeout(function() {
+                                        C && (C = 1e3), C += 100, Yi(), window.animationTimer2 = setTimeout(function () {
                                                 window.ypData["wyp-force-hide-select-ui"] = void 0, Ji.removeClass(
-                                                                "wyp-hid-bor-n"), Ni(), Ze(), o(".anim-player-icon")
-                                                        .removeClass("icon-controls-pause").addClass("icon-controls-play"), !
-                                                        1 == window.ypData["wyp-if-movleav"] && setTimeout(function() {
-                                                                We(200)
-                                                        }, 300)
+                                                        "wyp-hid-bor-n"), Ni(), Ze(), o(".anim-player-icon")
+                                                                .removeClass("icon-controls-pause").addClass("icon-controls-play"), !
+                                                                1 == window.ypData["wyp-if-movleav"] && setTimeout(function () {
+                                                                        We(200)
+                                                                }, 300)
                                         }, C)
                         }
                         if ("text-shadow" == e && o("#wyp-text-shadow").css(e, f), "filter" == r && ((null === f || "none" == f ||
-                                                void 0 === f) && (f = da("-webkit-filter", n)), "none" != f && null !== f && void 0 !==
+                                void 0 === f) && (f = da("-webkit-filter", n)), "none" != f && null !== f && void 0 !==
                                         f ? (f = f.match(new RegExp(l + "\\((.*?)\\)", "g")), K(f) ? (f = f.toString().replace("deg",
                                                 "").replace("hue-rotate(", "").replace(")", ""), f = mi(f), g = f) : (f =
-                                                "disable", g = 0)) : (f = "disable", g = 0)), "backdrop-filter" == r && ((null === f ||
-                                                "none" == f || void 0 === f) && (f = da("-webkit-backdrop-filter", n)), "none" != f &&
-                                        null !== f && void 0 !== f ? (f = f.match(new RegExp(l + "\\((.*?)\\)", "g")), K(f) ? (f = f
-                                                .toString().replace("deg", "").replace("hue-rotate(", "").replace(")", ""), f =
-                                                mi(f), g = f) : (f = "disable", g = 0)) : (f = "disable", g = 0)), "font-weight" == e &&
+                                                        "disable", g = 0)) : (f = "disable", g = 0)), "backdrop-filter" == r && ((null === f ||
+                                                                "none" == f || void 0 === f) && (f = da("-webkit-backdrop-filter", n)), "none" != f &&
+                                                                        null !== f && void 0 !== f ? (f = f.match(new RegExp(l + "\\((.*?)\\)", "g")), K(f) ? (f = f
+                                                                                .toString().replace("deg", "").replace("hue-rotate(", "").replace(")", ""), f =
+                                                                                mi(f), g = f) : (f = "disable", g = 0)) : (f = "disable", g = 0)), "font-weight" == e &&
                                 ("bolder" == f && (f = "700"), "bold" == f && (f = "600"), "normal" == f && (f = "400"), "lighter" ==
                                         f && (f = "300")), "transform" == r) {
                                 f = m;
@@ -4117,26 +4193,26 @@
                         ("min-width" == e || "min-height" == e) && 0 == parseFloat(f) && (f = "auto");
                         var L;
                         if ("bottom" == e && (L = parseInt(parseFloat(da("top", n)) + parseFloat(da("bottom", n))), (0 === L || L ==
-                                        parseInt(o("#iframe").height() - n.height())) && (f = "auto")), "right" == e && (L = parseInt(
+                                parseInt(o("#iframe").height() - n.height())) && (f = "auto")), "right" == e && (L = parseInt(
                                         parseFloat(da("left", n)) + parseFloat(da("right", n))), (0 === L || L == parseInt(o(
-                                        "#iframe").width() - n.width())) && (f = "auto")), "box-shadow" == r && "none" != f && null !==
-                                f && void 0 !== f) {
+                                                "#iframe").width() - n.width())) && (f = "auto")), "box-shadow" == r && "none" != f && null !==
+                                                f && void 0 !== f) {
                                 "box-shadow-color" == e && (!1 == /(rgb|\#)/g.test(f) && (f = "transparent"), -1 == f.indexOf("#") ? -
                                         1 != f.indexOf("rgb") && (f = f.match(/rgb(.*?)\((.*?)\)/g).toString()) : -1 == f.split(
                                                 "#")[1].indexOf("inset") ? f = o.trim(f.split("#")[1]) : f = o.trim(f.split(
-                                                "#")[1].split(" ")[0]), (-1 != f.indexOf("rgba(0,0,0,0)") || -1 != f.indexOf(
-                                                "rgba(0, 0, 0, 0)")) && (f = "transparent"), (-1 != f.indexOf(",rgba") || -1 !=
-                                                f.indexOf(",rgb")) && (f = f.split(",")[0]), /\,/g.test(f.replace(
-                                                /rgba?\((.*?)\)/g, "")) && (f = f.split(",")[0]));
+                                                        "#")[1].split(" ")[0]), (-1 != f.indexOf("rgba(0,0,0,0)") || -1 != f.indexOf(
+                                                                "rgba(0, 0, 0, 0)")) && (f = "transparent"), (-1 != f.indexOf(",rgba") || -1 !=
+                                                                        f.indexOf(",rgb")) && (f = f.split(",")[0]), /\,/g.test(f.replace(
+                                                                                /rgba?\((.*?)\)/g, "")) && (f = f.split(",")[0]));
                                 var B = f.replace(/rgb(.*?)\((.*?)\) /g, "").replace(/ rgb(.*?)\((.*?)\)/g, "").replace(/inset /g, "")
                                         .replace(/ inset/g, "");
                                 "box-shadow-horizontal" == e && (f = B.split(" ")[0], g = mi(f)), "box-shadow-vertical" == e && (f = B
                                         .split(" ")[1], g = mi(f)), "box-shadow-blur-radius" == e && (f = B.split(" ")[2], g =
-                                        mi(f)), "box-shadow-spread" == e && (f = B.split(" ")[3], g = mi(f))
+                                                mi(f)), "box-shadow-spread" == e && (f = B.split(" ")[3], g = mi(f))
                         }
                         var M;
                         "line-height" == e && "px" == w && (M = parseFloat(da("font-size", n)), isNaN(M) && (M = 0), g /= M, f = g +
-                                        "em", w = "em"), "line-height" == e && "normal" == w && (M = parseFloat(da("font-size", n)),
+                                "em", w = "em"), "line-height" == e && "normal" == w && (M = parseFloat(da("font-size", n)),
                                         isNaN(M) && (M = 0), M = Math.round(1.33333333333 * M), g = M, f = M + "px", w = "px"),
                                 "box-shadow-inset" == e && (J(f) ? f = "no" : -1 == f.indexOf("inset") ? f = "no" : f = "inset");
                         var Z = o("#wyp-" + e),
@@ -4173,52 +4249,52 @@
                                         $ = "", -1 != H[N].indexOf("px") && "0px" != H[N] && "0" != H[N] ? !0 == F ? ($ = 100 / U *
                                                 parseFloat(H[N]), $ = Math.floor(100 * $) / 100, G =
                                                 "<option value='fr' selected>fr</option><option value='%'>%</option><option value='px'>px</option><option value='auto'>auto</option>"
-                                                ) : ($ = parseFloat(H[N]), G =
+                                        ) : ($ = parseFloat(H[N]), G =
                                                 "<option value='fr'>fr</option><option value='%'>%</option><option value='px' selected>px</option><option value='auto'>auto</option>"
-                                                ) : -1 != H[N].indexOf("auto") || "0px" == H[N] || "0" == H[N] ? ($ = "", G =
+                                        ) : -1 != H[N].indexOf("auto") || "0px" == H[N] || "0" == H[N] ? ($ = "", G =
                                                 "<option value='fr'>fr</option><option value='%'>%</option><option value='px'>px</option><option value='auto' selected>auto</option>"
-                                                ) : -1 == H[N].indexOf("fr") ? -1 != H[N].indexOf("%") && ($ = parseFloat(H[N]),
+                                        ) : -1 == H[N].indexOf("fr") ? -1 != H[N].indexOf("%") && ($ = parseFloat(H[N]),
                                                 G =
                                                 "<option value='fr'>fr</option><option value='%' selected>%</option><option value='px'>px</option><option value='auto'>auto</option>"
-                                                ) : ($ = parseFloat(H[N]), G =
+                                        ) : ($ = parseFloat(H[N]), G =
                                                 "<option value='fr' selected>fr</option><option value='%'>%</option><option value='px'>px</option><option value='auto'>auto</option>"
-                                                );
+                                        );
                                         var Q = "this-grid";
                                         2 > q && (Q = "this-grid last-grid"), V.append("<div class='" + Q +
-                                                        "'><input class='this-grid-input' placeholder='auto' type='number' min='1' value='" +
-                                                        $ +
-                                                        "' autocomplete='off' autocorrect='off' autocapitalize='off' spellcheck='false' /><div class='grid-format-div'><select class='grid-format'>" +
-                                                        G + "</select></div><span class='yicon icon-no-alt delete-grid'></span></div>"),
+                                                "'><input class='this-grid-input' placeholder='auto' type='number' min='1' value='" +
+                                                $ +
+                                                "' autocomplete='off' autocorrect='off' autocapitalize='off' spellcheck='false' /><div class='grid-format-div'><select class='grid-format'>" +
+                                                G + "</select></div><span class='yicon icon-no-alt delete-grid'></span></div>"),
                                                 "auto" == V.find(".this-grid").last().find(".grid-format").val() && V.find(".this-grid")
-                                                .last().find(".this-grid-input").prop("disabled", !0)
+                                                        .last().find(".this-grid-input").prop("disabled", !0)
                                 }
                                 if (V.append("<span class='grid-builder-add-new yicon icon-plus'></span>"), 0 < V.find(".this-grid")
                                         .length && 0 < V.find(".grid-format option[value=\"fr\"][selected]").length) {
                                         var ee = null,
                                                 te = !0;
-                                        V.find(".grid-format option[value=\"fr\"][selected]").each(function() {
+                                        V.find(".grid-format option[value=\"fr\"][selected]").each(function () {
                                                 var e = o(this).parents(".this-grid").find(".this-grid-input").val();
-                                                return null != ee && ee != e ? (te = !1, !1) : void(ee = e)
-                                        }), !0 == te && V.find(".grid-format option[value=\"fr\"][selected]").each(function() {
+                                                return null != ee && ee != e ? (te = !1, !1) : void (ee = e)
+                                        }), !0 == te && V.find(".grid-format option[value=\"fr\"][selected]").each(function () {
                                                 o(this).parents(".this-grid").find(".this-grid-input").val("1")
                                         })
                                 }
                         } else if (Z.hasClass("sl-d")) {
                                 if ("animation-duration" == e && -1 != f.indexOf(",") ? (f = "1s", w = "s", g = "1", o(
-                                                "#animation-duration-group").addClass("hidden-option")) : "animation-duration" == e &&
-                                        o("#animation-duration-group").removeClass("hidden-option"), "animation-delay" == e && -1 != f
+                                        "#animation-duration-group").addClass("hidden-option")) : "animation-duration" == e &&
+                                o("#animation-duration-group").removeClass("hidden-option"), "animation-delay" == e && -1 != f
                                         .indexOf(",") ? (f = "0s", w = "s", g = "0", o("#animation-delay-group").addClass(
                                                 "hidden-option")) : "animation-delay" == e && o("#animation-delay-group").removeClass(
-                                                "hidden-option"), ("inline" != da("display", n) || -1 != da("display", n).indexOf(
-                                                "table")) && "height" == e && 0 < n.children().length && 12 > n.children().length) {
+                                                        "hidden-option"), ("inline" != da("display", n) || -1 != da("display", n).indexOf(
+                                                                "table")) && "height" == e && 0 < n.children().length && 12 > n.children().length) {
                                         var ae = da("height", n),
                                                 ie;
-                                        n.children().each(function() {
+                                        n.children().each(function () {
                                                 if (ie = o(this).css("height"), ae == ie) return f = "auto", !1
                                         })
                                 }
                                 w = o.trim(w), ("" === w || "px .px" == w || "px px" == w) && (w = "px"), -1 != w.indexOf("px") && (w =
-                                                "px"), "" == g && "scale-transform" == e && (g = 1), "" == g && "brightness-filter" ==
+                                        "px"), "" == g && "scale-transform" == e && (g = 1), "" == g && "brightness-filter" ==
                                         e && (g = 1), "" == g && "contrast-filter" == e && (g = 1), "" == g && "saturate-filter" == e &&
                                         (g = 1), "" == g && "brightness-backdrop-filter" == e && (g = 1), "" == g &&
                                         "contrast-backdrop-filter" == e && (g = 1), "" == g && "saturate-backdrop-filter" == e && (g =
@@ -4227,31 +4303,31 @@
                                         oe = parseInt(se[0]),
                                         re = parseInt(se[1]);
                                 if (g < oe && (oe = g), g > re && (re = g), ("width" == e || "max-width" == e || "min-width" == e ||
-                                                "height" == e || "min-height" == e || "max-height" == e) && (re = parseInt(re) + 1.5 *
+                                        "height" == e || "min-height" == e || "max-height" == e) && (re = parseInt(re) + 1.5 *
                                                 parseInt(re), oe = parseInt(oe) + 1.5 * parseInt(oe)), "inline" != da("display", n)) {
                                         if ("width" == e && 0 < n.parent().length && "px" == w && "inline" != n.parent().css(
                                                 "display") && "inline-flex" != n.parent().css("display") && -1 == n.parent().css(
                                                         "display").indexOf("table")) {
                                                 var le = n.parent().width();
                                                 le == parseInt(g) && (g = "100", w = "%"), parseInt(le / 2) == parseInt(g) && (g = "50",
-                                                                w = "%"), parseInt(le / 4) == parseInt(g) && (g = "25", w = "%"),
+                                                        w = "%"), parseInt(le / 4) == parseInt(g) && (g = "25", w = "%"),
                                                         parseInt(le / 5) == parseInt(g) && (g = "20", w = "%")
                                         }
                                         "height" == e && parseInt(o(window).height()) == parseInt(g) && "px" == w && (g = "100", w =
                                                 "vh")
                                 }
                                 "%" == w || "vh" == w || "vw" == w ? (se = o("#" + e + "-group").attr("data-pc").split(","), oe = se[0],
-                                                re = se[1]) : "em" == w && (se = o("#" + e + "-group").attr("data-em").split(","), oe =
+                                        re = se[1]) : "em" == w && (se = o("#" + e + "-group").attr("data-em").split(","), oe =
                                                 se[0], re = se[1]), g = Math.floor(100 * g) / 100, w = w.replace(/\./g, ""), "px" ==
-                                        w && ("width" == e || "height" == e || "min-width" == e || "min-height" == e || "max-width" ==
-                                                e || "max-height" == e || "font-size" == e || -1 != e.indexOf("margin-") || -1 != e
-                                                .indexOf("padding-") || /border(.*?)?width/g.test(e) || -1 != e.indexOf("-radius") || -
-                                                1 != e.indexOf("z-index") || "column-count" == e || "top" == e || "right" == e ||
-                                                "bottom" == e || "left" == e) && (g = parseInt(g)), Z.slider({
-                                                min: parseInt(oe),
-                                                max: parseInt(re),
-                                                value: parseFloat(g)
-                                        }), Z.slider("value", g);
+                                                w && ("width" == e || "height" == e || "min-width" == e || "min-height" == e || "max-width" ==
+                                                        e || "max-height" == e || "font-size" == e || -1 != e.indexOf("margin-") || -1 != e
+                                                                .indexOf("padding-") || /border(.*?)?width/g.test(e) || -1 != e.indexOf("-radius") || -
+                                                                1 != e.indexOf("z-index") || "column-count" == e || "top" == e || "right" == e ||
+                                                        "bottom" == e || "left" == e) && (g = parseInt(g)), Z.slider({
+                                                                min: parseInt(oe),
+                                                                max: parseInt(re),
+                                                                value: parseFloat(g)
+                                                        }), Z.slider("value", g);
                                 var de = be(R);
                                 if (m == de || f == de) {
                                         Z.slider("value", de);
@@ -4261,25 +4337,25 @@
                                 } else Z.slider("value", g), o("#" + e + "-value").val(g), o("#" + e + "-after").val(w);
                                 o("#" + e + "-after").hasClass("autogrow") ? o("#" + e + "-after").trigger("autogrow") : o("#" + e +
                                         "-after").autoGrowInput({
-                                        minWidth: 15,
-                                        maxWidth: 32
-                                }).addClass("autogrow")
+                                                minWidth: 15,
+                                                maxWidth: 32
+                                        }).addClass("autogrow")
                         } else if (Z.hasClass("in-ac")) {
                                 var ce, ue;
                                 "font-family" == e && "undefined" != typeof f && (ce = P(f), ue = f, f = o.trim(f.replace(/"/g, "")
                                         .replace(/'/g, ""))), K(f) && ("font-family" == e && (mt(ue) || !1 == Ft(t,
-                                                        "font-family", [!0, !1], u) ? o("#include-webfont-label").css("display",
+                                                "font-family", [!0, !1], u) ? o("#include-webfont-label").css("display",
                                                         "none") : o("#include-webfont-label").css("display", "inline-block"),
                                                 Ft(t, "--google-webfont", [!0, !1], u) ? o("#include-webfont-label input").prop(
                                                         "checked", !1) : o("#include-webfont-label input").prop("checked", !0)),
-                                        0 === o("#wyp-font-load-" + Wn(ce)).length && "font-family" == e && !1 === mt(ue) && Qi
-                                        .append("<link rel='stylesheet' id='wyp-font-load-" + Wn(ce.replace(/ /g, "+")) +
-                                                "'  href='https://fonts.googleapis.com/css2?family=" + ce.replace(/ /g, "+") +
-                                                ":ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500;1,600;1,700&display=swap' type='text/css' media='all' />"
-                                                ), Z.val(f), "font-family" == e && o("#wyp-font-family,#wyp-font-weight").each(
-                                                function() {
-                                                        o(this).css("fontFamily", ue)
-                                                })), null === Z.val() && void 0 !== f && Z.val(f)
+                                                0 === o("#wyp-font-load-" + Wn(ce)).length && "font-family" == e && !1 === mt(ue) && Qi
+                                                        .append("<link rel='stylesheet' id='wyp-font-load-" + Wn(ce.replace(/ /g, "+")) +
+                                                                "'  href='https://fonts.googleapis.com/css2?family=" + ce.replace(/ /g, "+") +
+                                                                ":ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500;1,600;1,700&display=swap' type='text/css' media='all' />"
+                                                        ), Z.val(f), "font-family" == e && o("#wyp-font-family,#wyp-font-weight").each(
+                                                                function () {
+                                                                        o(this).css("fontFamily", ue)
+                                                                })), null === Z.val() && void 0 !== f && Z.val(f)
                         } else if (Z.hasClass("ra-c")) {
                                 if ("disable" == f) R.find(".di-btn").trigger("click");
                                 else {
@@ -4293,44 +4369,44 @@
                                 "box-shadow-color" == e && (void 0 === f || !1 === f || "none" == f || "" == f) && (f = da("color", n));
                                 var fe = "rgba(0,0,0,0)";
                                 if (K(f) && (-1 == f.indexOf("#") && -1 != f.indexOf("rgb") ? fe = Pi(f) : "transparent" != f &&
-                                                "none" != f && "inherit" != f && (fe = f)), Z.val(fe), "transparent" == f || "none" ==
+                                        "none" != f && "inherit" != f && (fe = f)), Z.val(fe), "transparent" == f || "none" ==
                                         f || "inherit" == f) Z.iris("color", "rgba(0,0,0,0)");
                                 else {
                                         Z.iris("color", f);
                                         var ge = 1; - 1 != f.indexOf("rgba") && (ge = f.replace(/(rgba|rgb|\(|\)|\s)/g, "").split(",")[
                                                 3]), -1 != f.indexOf("rgba") && 0 != ge ? o(".information.hex").removeClass(
-                                                "hex").addClass("rgb") : o(".information.rgb").removeClass("rgb").addClass(
-                                                "hex")
+                                                        "hex").addClass("rgb") : o(".information.rgb").removeClass("rgb").addClass(
+                                                                "hex")
                                 }
                                 Z.parent().find(".co-sw-co").css("backgroundColor", fe), ("transparent" == f || "" == f || "none" ==
                                         m) && Z.parent().find(".co-sw-co").css("backgroundColor", "transparent"), "box-shadow-color" ==
                                         e && o("#box-shadow-color-group .co-sw-co").css("backgroundColor", f)
-                        } else(Z.hasClass("wyp-input") || Z.hasClass("wyp-textarea")) && ("disable" != f && "background-image" == e &&
+                        } else (Z.hasClass("wyp-input") || Z.hasClass("wyp-textarea")) && ("disable" != f && "background-image" == e &&
                                 f != window.location.href && -1 == f.indexOf("gradient(") && -1 == f.indexOf(
                                         "yellow_pencil_frame") ? (I = o(document).find("#iframe").attr("src"), Y = f.replace(
                                                 /"/g, "").replace(/'/g, "").replace(/url\(/g, "").replace(/\)/g, ""), I == Y &&
-                                        (f = ""), !0 == /url\((\"|\')?(.*?)(\"|\')?\)/i.test(f) && (f = f.match(
-                                                /url\((\"|\')?(.*?)(\"|\')?\)/i)[0]), Z.val(f.replace(/"/g, "").replace(/'/g,
-                                                "").replace(/url\(/g, "").replace(/\)/g, "")), o(".wyp-bg-ast").removeClass(
-                                                "active"), -1 == f.indexOf("llimphi") ? ne(f) : (o(
-                                                ".wyp-bg-ast[data-url='" + f.replace(/"/g, "").replace(/'/g, "")
-                                                .replace(/url\(/g, "").replace(/\)/g, "") + "']").addClass("active"), o(
-                                                ".wyp-background-image-show").hide())) : o(".wyp-background-image-show").hide(),
+                                                (f = ""), !0 == /url\((\"|\')?(.*?)(\"|\')?\)/i.test(f) && (f = f.match(
+                                                        /url\((\"|\')?(.*?)(\"|\')?\)/i)[0]), Z.val(f.replace(/"/g, "").replace(/'/g,
+                                                                "").replace(/url\(/g, "").replace(/\)/g, "")), o(".wyp-bg-ast").removeClass(
+                                                                        "active"), -1 == f.indexOf("llimphi") ? ne(f) : (o(
+                                                                                ".wyp-bg-ast[data-url='" + f.replace(/"/g, "").replace(/'/g, "")
+                                                                                        .replace(/url\(/g, "").replace(/\)/g, "") + "']").addClass("active"), o(
+                                                                                                ".wyp-background-image-show").hide())) : o(".wyp-background-image-show").hide(),
                                 "disable" != f && "list-style-image" == e && f != window.location.href && (I = o(document).find(
                                         "#iframe").attr("src"), Y = f.replace(/"/g, "").replace(/'/g, "").replace(
-                                        /url\(/g, "").replace(/\)/g, ""), I == Y && (f = ""), Z.val(f.replace(/"/g, "")
-                                        .replace(/'/g, "").replace(/url\(/g, "").replace(/\)/g, ""))), "background-image" ==
-                                e && -1 != f.indexOf("gradient(") && (f = zt(f), Z.val(f), o(".wyp-gradient-demo").removeClass(
-                                        "active"), 0 < o(".wyp-gradient-demo[data-gradient='" + f + "']").length && o(
-                                        ".wyp-gradient-demo[data-gradient='" + f + "']").addClass("active"), Ot(f)), "" == m &&
-                                "none" == f && Z.val(""), "" == Z.val() || "none" == Z.val() ? Z.parent().addClass(
-                                        "empty-input") : Z.parent().removeClass("empty-input"));
+                                                /url\(/g, "").replace(/\)/g, ""), I == Y && (f = ""), Z.val(f.replace(/"/g, "")
+                                                        .replace(/'/g, "").replace(/url\(/g, "").replace(/\)/g, ""))), "background-image" ==
+                                                        e && -1 != f.indexOf("gradient(") && (f = zt(f), Z.val(f), o(".wyp-gradient-demo").removeClass(
+                                                                "active"), 0 < o(".wyp-gradient-demo[data-gradient='" + f + "']").length && o(
+                                                                        ".wyp-gradient-demo[data-gradient='" + f + "']").addClass("active"), Ot(f)), "" == m &&
+                                                                        "none" == f && Z.val(""), "" == Z.val() || "none" == Z.val() ? Z.parent().addClass(
+                                                                                "empty-input") : Z.parent().removeClass("empty-input"));
                         ("inherit" == m || "auto" == m || "unset" == m || "auto" == m || "initial" == m) && Z.hasClass("sl-d") && R
                                 .find(".wyp-after").hide();
                         var d = qt(e)[0];
                         ("color" == e || "background-color" == e || "background-image" == e || "box-shadow" == d || "border-color" ==
                                 e || "text-shadow" == e || -1 != d.indexOf("-radius") || "filter" == d || "backdrop-filter" == d) && n
-                                .removeClass("wyp-no-wf")
+                                        .removeClass("wyp-no-wf")
                 })
         }
 
@@ -4344,11 +4420,11 @@
         function ua(e) {
                 var t = [];
                 if (e = o.trim(e), e = e.replace(/\s\s+/g, " "), e = e.replace(/(\s)?(\>|\,|\+|\~)(\s)?/g, "$2"), e = e.replace(/\>/g, " "), e = o.trim(
-                                e), -1 != e.indexOf(" "))
+                        e), -1 != e.indexOf(" "))
                         for (var a = e.split(" "), n = 0, s; n < a.length; n++) s = o.trim(a[n]), t.push(s);
                 else t.push(e);
                 var r = [];
-                return o.each(t, function(e, t) {
+                return o.each(t, function (e, t) {
                         r.push(t.replace(/\~/g, " ~ ").replace(/\+/g, " + "))
                 }), r
         }
@@ -4396,10 +4472,10 @@
                         s = e.attr("class"),
                         r, d;
                 return null != s && null != s && (s = s.replace(/ /g, "  "), s = s.replace(/(^|\s)yp(-|_)(.*?)(\s|$)/g, " ").replace(
-                                        /(^|\s)llimphi(-|_)(.*?)(\s|$)/g, " ").replace(/(^|\s)(data-anim-scene|context-menu-active)(\s|$)/g, " "),
-                                s = o.trim(_i(s)), i = s.length, n = s.charAt(0) + s.charAt(i / 2) + s.charAt(i - 1), a = s.length + n), null != t &&
-                        null != t ? (r = t.split("|"), r[1] == a ? d = r[0] : (d = wa(e), window.isDynamicSelectorsReady && e.attr("data-wyp-slctr", d +
-                                "|" + a))) : (d = wa(e), window.isDynamicSelectorsReady && e.attr("data-wyp-slctr", d + "|" + a)), d
+                        /(^|\s)llimphi(-|_)(.*?)(\s|$)/g, " ").replace(/(^|\s)(data-anim-scene|context-menu-active)(\s|$)/g, " "),
+                        s = o.trim(_i(s)), i = s.length, n = s.charAt(0) + s.charAt(i / 2) + s.charAt(i - 1), a = s.length + n), null != t &&
+                                null != t ? (r = t.split("|"), r[1] == a ? d = r[0] : (d = wa(e), window.isDynamicSelectorsReady && e.attr("data-wyp-slctr", d +
+                                        "|" + a))) : (d = wa(e), window.isDynamicSelectorsReady && e.attr("data-wyp-slctr", d + "|" + a)), d
         }
 
         function wa(t) {
@@ -4419,7 +4495,7 @@
                                                 k = !0;
                                                 break
                                         }
-                                }!1 == k && (c = "")
+                                } !1 == k && (c = "")
                         }
                         if (!1 == /^(nf-form-|nf-field-([0-9]+)-wrap)$/g.test(c) && 0 < window.idList.length && 5 < c.length && -1 != window.idList
                                 .indexOf(c) && (c = ""), "" != c)
@@ -4458,12 +4534,12 @@
                                                 B = !1;
                                                 break
                                         } if (B) {
-                                        for (y = !0, Z = 0; Z < Ln.length; Z++)
-                                                if (!0 == ga(Ln[Z], P)) {
-                                                        y = !1;
-                                                        break
-                                                } y && (r += " " + P)
-                                }
+                                                for (y = !0, Z = 0; Z < Ln.length; Z++)
+                                                        if (!0 == ga(Ln[Z], P)) {
+                                                                y = !1;
+                                                                break
+                                                        } y && (r += " " + P)
+                                        }
                         }
                 var I = ma(r),
                         Y, N;
@@ -4538,8 +4614,8 @@
                 }
                 "textarea" == g && !1 == window.reGetBestClass && ("single" === window.ypData.inspector ? (window.reGetBestClass = !0, U = ya(t), w =
                         "textarea" + U, window.reGetBestClass = !1) : w = "textarea"), "select" == g && !1 == window.reGetBestClass && (
-                        "single" === window.ypData.inspector ? (window.reGetBestClass = !0, U = ya(t), w = "select" + U, window
-                                .reGetBestClass = !1) : w = "select");
+                                "single" === window.ypData.inspector ? (window.reGetBestClass = !0, U = ya(t), w = "select" + U, window
+                                        .reGetBestClass = !1) : w = "select");
                 for (var $ = !1, G = 0; G < Pn.length; G++)
                         if (Pn[G] == g) {
                                 $ = g;
@@ -4552,7 +4628,7 @@
                 var ee = !1,
                         te, ae;
                 if (ee = ba(L, !1, !1), !1 == ee && (ee = ba(E, !1, !1)), void 0 !== _ && null !== _ && /(^|\s)kc_column($|\s)/i.test() && (w =
-                                ".kc_column"), K(w)) return w;
+                        ".kc_column"), K(w)) return w;
                 if (!1 != Q) return Q;
                 if (!1 != ee) return ee;
                 if (!1 != $) return $;
@@ -4577,7 +4653,7 @@
 
         function va(e) {
                 if (!1 === e || "" == e) return !1;
-                var t = e.sort(function(e, t) {
+                var t = e.sort(function (e, t) {
                         return Ji.find("." + e).length - Ji.find("." + t).length
                 });
                 return 1 == Ji.find("." + t[0]).length && "." + t[0]
@@ -4599,14 +4675,14 @@
                         u;
                 for (u = 0; u < e.length; u++)
                         if (r = [], l = [], !/(\,|\[|\]|\#)/g.test(e[u])) {
-                                Gi.find("." + e[u]).each(function() {
+                                Gi.find("." + e[u]).each(function () {
                                         var e = o(this);
                                         r.push(e.parents().length), l.push(e.prop("tagName"))
                                 });
-                                var m = r.every(function(e, t, i) {
-                                                return e === i[0]
-                                        }),
-                                        f = l.every(function(e, t, i) {
+                                var m = r.every(function (e, t, i) {
+                                        return e === i[0]
+                                }),
+                                        f = l.every(function (e, t, i) {
                                                 return e === i[0]
                                         });
                                 m && f && n.push(e[u])
@@ -4616,7 +4692,7 @@
                         s = 0 == c.length ? n : c
                 } else s = p;
                 for (u = 0; u < s.length; u++) !1 == /(.)\1\1/.test(s[u]) && d.push(s[u]);
-                return 0 == d.length && (d = n), d.sort(function(e, t) {
+                return 0 == d.length && (d = n), d.sort(function (e, t) {
                         return t.length - e.length
                 }), t ? d : "." + xa(d)
         }
@@ -4630,7 +4706,7 @@
                         r = Gi,
                         l, d, c;
                 for (l = 2; l < e[0].split(/[-_]/).length - 1 && (a = a + e[0].charAt(a.length) + e[0].split(/[-_]/)[l], n = e[0].split(/[-_]/)[e[0]
-                                .split(/[-_]/).length - l], !(3 > n.length || !0 == /(\d|current|active)/g.test(n))); l++) {
+                        .split(/[-_]/).length - l], !(3 > n.length || !0 == /(\d|current|active)/g.test(n))); l++) {
                         for (d = 0; d < e.length; d++)
                                 if (e[d] === a) {
                                         t = a, o = !0;
@@ -4639,7 +4715,7 @@
                 }
                 if (!1 == o && null != e[0].split(/[-_]/)[e[0].split(/[-_]/).length - 2])
                         for (c = e[0].split(/[-_]/)[e[0].split(/[-_]/).length - 2] + e[0].charAt(e[0].length - e[0].split(/[-_]/)[e[0].split(/[-_]/)
-                                        .length - 1].length - 1) + e[0].split(/[-_]/)[e[0].split(/[-_]/).length - 1], l = e[0].split(/[-_]/).length -
+                                .length - 1].length - 1) + e[0].split(/[-_]/)[e[0].split(/[-_]/).length - 1], l = e[0].split(/[-_]/).length -
                                 1; 2 < l && (c = e[0].split(/[-_]/)[l - 2] + e[0].charAt(e[0].length - c.length - 1) + c, s = e[0].split(/[-_]/)[e[0]
                                         .split(/[-_]/).length - l - 1], !(3 > s.length || !0 == /(\d|current|active)/g.test(s))); l--) {
                                 for (d = 0; d < e.length; d++)
@@ -4660,8 +4736,8 @@
                         else return t + e;
                 } else if (a = Ma(null, "default") + e, !C()) return a;
                 return C() && !1 != a ? (0 == Gi.find(".wyp-selected-others").length && 1 < Gi.find(a).length && (tn.addClass(
-                                "wyp-single-inspector-active"), window.ypData.inspector = "single", a = Ma(null, "default") + e, tn
-                        .removeClass("wyp-single-inspector-active"), window.ypData.inspector = "default"), L(a), Q(a, _(), !0), a) : void 0
+                        "wyp-single-inspector-active"), window.ypData.inspector = "single", a = Ma(null, "default") + e, tn
+                                .removeClass("wyp-single-inspector-active"), window.ypData.inspector = "default"), L(a), Q(a, _(), !0), a) : void 0
         }
 
         function ka(e) {
@@ -4691,12 +4767,12 @@
                         i = null,
                         n, s, r, l, d, p;
                 return !1 != window.minCrpdSlctr && (t = window.minCrpdSlctr), p = ua(e), p.length > t && (n = Gi.find(e).length, s = -1 == e.indexOf(
-                        ">") ? p : e.replace(/\s+>\s+/g, ">"), o.each(p, function() {
-                        !1 === a && (-1 == e.indexOf(">") ? (s.shift(), r = s.join(" "), d = s.length) : (s = !1 == /^[^\s>]+\s/
-                                .test(s) ? s.replace(/\s[^\s>]+\s/, " ") : s.replace(/^[^\s>]+\s/, ""), r = s,
-                                d = ua(s)), l = Gi.find(r).length, n == l && (i = r), d <= t && n == l && (a = !
-                                0, e = r))
-                })), a ? e = o.trim(e.replace(/>/g, " > ")) : null != i && (e = o.trim(i.replace(/>/g, " > "))), e
+                        ">") ? p : e.replace(/\s+>\s+/g, ">"), o.each(p, function () {
+                                !1 === a && (-1 == e.indexOf(">") ? (s.shift(), r = s.join(" "), d = s.length) : (s = !1 == /^[^\s>]+\s/
+                                        .test(s) ? s.replace(/\s[^\s>]+\s/, " ") : s.replace(/^[^\s>]+\s/, ""), r = s,
+                                        d = ua(s)), l = Gi.find(r).length, n == l && (i = r), d <= t && n == l && (a = !
+                                                0, e = r))
+                        })), a ? e = o.trim(e.replace(/>/g, " > ")) : null != i && (e = o.trim(i.replace(/>/g, " > "))), e
         }
 
         function Da(e) {
@@ -4724,13 +4800,13 @@
                 for (c = 0; c < e.length; c++)
                         if (/.|#/g.test(e[c])) {
                                 if (h = [], y = [], !1 == Ca(e[c], !1, !1, !1)) return !0;
-                                Gi.find(e[c]).each(function() {
+                                Gi.find(e[c]).each(function () {
                                         w = o(this), h.push(w.parents().length), y.push(w.prop("tagName"))
                                 });
-                                var v = h.every(function(e, t, i) {
-                                                return e === i[0]
-                                        }),
-                                        b = y.every(function(e, t, i) {
+                                var v = h.every(function (e, t, i) {
+                                        return e === i[0]
+                                }),
+                                        b = y.every(function (e, t, i) {
                                                 return e === i[0]
                                         });
                                 v && b && g.push(e[c])
@@ -4740,9 +4816,9 @@
                         0 < _.length && (x = _)
                 }
                 if (0 == n.length) return a;
-                if (n.sort(function(e, t) {
-                                return e.length - t.length
-                        }), !1 != window.minCrpdSlctr) {
+                if (n.sort(function (e, t) {
+                        return e.length - t.length
+                }), !1 != window.minCrpdSlctr) {
                         for (var C = 0; C < n.length; C++)
                                 if (ua(n[C]).length >= window.minCrpdSlctr) return _i(n[C]);
                         return a
@@ -4756,7 +4832,7 @@
                 for (d = 0; d < e.length; d++)
                         for (l = e[d], u = a + window.separator + l + window.separator + s, an.querySelectorAll(u).length == o && t.push(u), r.shift(),
                                 p = 0; p < r.length; p++) c = r[p], u = a + window.separator + l + window.separator + c + window.separator + s, an
-                                .querySelectorAll(u).length == o && t.push(u);
+                                        .querySelectorAll(u).length == o && t.push(u);
                 return t
         }
 
@@ -4765,19 +4841,19 @@
                         "wyp-anim-scenes" != a && "animate-test-drive" != a && "wyp-animate-data" != a && "llimphi-canvas" != a &&
                         "llimphi-focus-canvas" != a && "llimphi-other-canvas" != a && "llimphi-extra-canvas" != a &&
                         "elementor-device-mode" != a && !(i.contains("wyp-x-distance-border") || i.contains("wyp-y-distance-border") || i.contains(
-                                        "hv-in-bx") || i.contains("wyp-size-handle") || i.contains("wyp-slct-tooltip") || i.contains("wyp-slct-menu") ||
+                                "hv-in-bx") || i.contains("wyp-size-handle") || i.contains("wyp-slct-tooltip") || i.contains("wyp-slct-menu") ||
                                 i.contains("wyp-selected-tooltip") || i.contains("wyp-tooltip-small") || i.contains("wyp-helper-tooltip") || i.contains(
                                         "wyp-iframe-ph") || i.contains("wyp-data-updated") || i.contains("wyp-inline-data") || i.contains(
-                                        "wyp-multiple-selected") || i.contains("wyp-demo-link") || i.contains("wyp-live-editor-link") || i.contains(
-                                        "context-menu-active") || i.contains("wyp-selected-others-multiple-box") || i.contains(
-                                "wyp-selected-boxed-top") || i.contains("wyp-selected-boxed-bottom") || i.contains("wyp-selected-boxed-left") || i
-                                .contains("wyp-selected-boxed-right") || i.contains("wyp-selected-boxed-margin-left") || i.contains("wyp-zero-m-w") || i
-                                .contains("wyp-size-handle") || i.contains("wyp-selected-boxed-margin-top") || i.contains(
-                                        "wyp-selected-boxed-margin-bottom") || i.contains("wyp-selected-boxed-margin-right") || i.contains(
-                                        "wyp-selected-boxed-padding-left") || i.contains("wyp-selected-boxed-padding-top") || i.contains(
-                                        "wyp-selected-boxed-padding-bottom") || i.contains("wyp-selected-boxed-padding-right") || i.contains(
-                                        "wyp-zero-m-h") || i.contains("wyp-drw-bx") || i.contains("wyp-selected-bottom") || i.contains(
-                                        "wyp-fixed-tooltip") || i.contains("wyp-move-handle") || i.contains("wyp-resize-corner")) && !/^(\s+)?(clearfix|clear|clr|clrfix)(\s+)?$/gi.test(i) && "none" != e.css("display") &&
+                                                "wyp-multiple-selected") || i.contains("wyp-demo-link") || i.contains("wyp-live-editor-link") || i.contains(
+                                                        "context-menu-active") || i.contains("wyp-selected-others-multiple-box") || i.contains(
+                                                                "wyp-selected-boxed-top") || i.contains("wyp-selected-boxed-bottom") || i.contains("wyp-selected-boxed-left") || i
+                                                                        .contains("wyp-selected-boxed-right") || i.contains("wyp-selected-boxed-margin-left") || i.contains("wyp-zero-m-w") || i
+                                                                                .contains("wyp-size-handle") || i.contains("wyp-selected-boxed-margin-top") || i.contains(
+                                                                                        "wyp-selected-boxed-margin-bottom") || i.contains("wyp-selected-boxed-margin-right") || i.contains(
+                                                                                                "wyp-selected-boxed-padding-left") || i.contains("wyp-selected-boxed-padding-top") || i.contains(
+                                                                                                        "wyp-selected-boxed-padding-bottom") || i.contains("wyp-selected-boxed-padding-right") || i.contains(
+                                                                                                                "wyp-zero-m-h") || i.contains("wyp-drw-bx") || i.contains("wyp-selected-bottom") || i.contains(
+                                                                                                                        "wyp-fixed-tooltip") || i.contains("wyp-move-handle") || i.contains("wyp-resize-corner")) && !/^(\s+)?(clearfix|clear|clr|clrfix)(\s+)?$/gi.test(i) && "none" != e.css("display") &&
                         "0" != e.css("opacity") && ("DIV" != t || !1 != i || !1 != a || "BODY" != n.prop("tagName"))
         }
 
@@ -4789,33 +4865,33 @@
                         r, l, d, p, c, u, m, f;
                 if (0 < s.length) {
                         if (2 < a) return i;
-                        i += t ? "<ul id='layer-tree-ul'>" : "<ul>", s.each(function(a) {
+                        i += t ? "<ul id='layer-tree-ul'>" : "<ul>", s.each(function (a) {
                                 if (n = [], r = o(this), u = r.prop("tagName"), c = r.prop("id"), p = this.classList, t && "BODY" !== u)
                                         return !0;
                                 if ("hidden" == r.css("visibility") && "svg" === u) return !0;
                                 if (!1 === Sa(r, u, c, p, e)) return !0;
-                                l = ya(r), d = bi(l, !1, r), m = r.children().filter(function() {
+                                l = ya(r), d = bi(l, !1, r), m = r.children().filter(function () {
                                         if (f = o(this), Sa(f, f.prop("tagName"), f.prop("id"), this.classList, e))
                                                 return e
                                 }), 0 < m.length && n.push("has-children"), "hidden" == r.css("visibility") && n.push(
                                         "is-hidden"), n = 0 < n.length ? "class='" + n.join(" ") + "' " : "";
                                 var s =
-                                "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><g><g><path fill=\"currentColor\" d=\"M9,1V9H1V1H9m1-1H0V10H10V0Z\"></path></g></g></svg>";
+                                        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><g><g><path fill=\"currentColor\" d=\"M9,1V9H1V1H9m1-1H0V10H10V0Z\"></path></g></g></svg>";
                                 /header/i.test(d) ? s =
                                         "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><g transform=\"translate(-42 -72)\"><path d=\"M9,1V9H1V1H9m1-1H0V10H10Z\" transform=\"translate(42 72)\" fill=\"currentColor\"></path><path d=\"M0,0H9\" transform=\"translate(42.5 75.5)\" fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"1\"></path></g></svg>" :
                                         /footer/i.test(d) ? s =
-                                        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><g transform=\"translate(-42 -72)\"><path fill=\"currentColor\" d=\"M9,1V9H1V1H9m1-1H0V10H10Z\" transform=\"translate(42 72)\"></path><path d=\"M0,0H9\" transform=\"translate(42.5 78.5)\" fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"1\"></path></g></svg>" :
-                                        /column/i.test(d) ? s =
-                                        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><g transform=\"translate(-42 -72)\"><path fill=\"currentColor\" d=\"M9,1V9H1V1H9m1-1H0V10H10Z\" transform=\"translate(42 72)\"></path><path d=\"M0,0H9.221\" transform=\"translate(47 81.221) rotate(-90)\" fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"1\"></path></g></svg>" :
-                                        /row/i.test(d) ? s =
-                                        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><g transform=\"translate(-42 -72)\"><path fill=\"currentColor\" d=\"M9,1V9H1V1H9m1-1H0V10H10Z\" transform=\"translate(42 72)\"></path><path d=\"M0,0H9.451\" transform=\"translate(42.274 76.79)\" fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"1\"></path></g></svg>" :
-                                        /section/i.test(d) || "SECTION" == u ? s =
-                                        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><g transform=\"translate(-42 -72)\"><path fill=\"currentColor\" d=\"M9,1V9H1V1H9m1-1H0V10H10Z\" transform=\"translate(42 72)\"></path><path d=\"M0,0H9\" transform=\"translate(42.5 74.5)\" fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"1\"></path><path d=\"M0,0H9\" transform=\"translate(42.5 79.5)\" fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"1\"></path></g></svg>" :
-                                        "BODY" == u && (s =
-                                                "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><g transform=\"translate(-32 -72)\"><path fill=\"currentColor\" d=\"M9,1V9H1V1H9m1-1H0V10H10Z\" transform=\"translate(32 72)\"/><rect fill=\"currentColor\" width=\"9.5\" height=\"2.8\" transform=\"translate(32.25 72.25)\"/></g></svg>"
-                                                ), i += "<li " + n + "data-index='" + a +
-                                        "'><div class='layer-tree-wrap'><div class='yicon icon-arrow-down'></div><div class='layer-tree-title'>" +
-                                        s + d + "</div></div></li>"
+                                                "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><g transform=\"translate(-42 -72)\"><path fill=\"currentColor\" d=\"M9,1V9H1V1H9m1-1H0V10H10Z\" transform=\"translate(42 72)\"></path><path d=\"M0,0H9\" transform=\"translate(42.5 78.5)\" fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"1\"></path></g></svg>" :
+                                                /column/i.test(d) ? s =
+                                                        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><g transform=\"translate(-42 -72)\"><path fill=\"currentColor\" d=\"M9,1V9H1V1H9m1-1H0V10H10Z\" transform=\"translate(42 72)\"></path><path d=\"M0,0H9.221\" transform=\"translate(47 81.221) rotate(-90)\" fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"1\"></path></g></svg>" :
+                                                        /row/i.test(d) ? s =
+                                                                "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><g transform=\"translate(-42 -72)\"><path fill=\"currentColor\" d=\"M9,1V9H1V1H9m1-1H0V10H10Z\" transform=\"translate(42 72)\"></path><path d=\"M0,0H9.451\" transform=\"translate(42.274 76.79)\" fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"1\"></path></g></svg>" :
+                                                                /section/i.test(d) || "SECTION" == u ? s =
+                                                                        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><g transform=\"translate(-42 -72)\"><path fill=\"currentColor\" d=\"M9,1V9H1V1H9m1-1H0V10H10Z\" transform=\"translate(42 72)\"></path><path d=\"M0,0H9\" transform=\"translate(42.5 74.5)\" fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"1\"></path><path d=\"M0,0H9\" transform=\"translate(42.5 79.5)\" fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"1\"></path></g></svg>" :
+                                                                        "BODY" == u && (s =
+                                                                                "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><g transform=\"translate(-32 -72)\"><path fill=\"currentColor\" d=\"M9,1V9H1V1H9m1-1H0V10H10Z\" transform=\"translate(32 72)\"/><rect fill=\"currentColor\" width=\"9.5\" height=\"2.8\" transform=\"translate(32.25 72.25)\"/></g></svg>"
+                                                                        ), i += "<li " + n + "data-index='" + a +
+                                                                        "'><div class='layer-tree-wrap'><div class='yicon icon-arrow-down'></div><div class='layer-tree-title'>" +
+                                                                        s + d + "</div></div></li>"
                         }), i += "</ul>"
                 }
                 return i
@@ -4824,7 +4900,7 @@
         function Ea(e) {
                 if (e) {
                         var t = [e.index()];
-                        e.parentsUntil("html").each(function() {
+                        e.parentsUntil("html").each(function () {
                                 t.push(o(this).index())
                         }), t.reverse()
                 } else t = null;
@@ -4834,9 +4910,9 @@
         function La(e) {
                 var t = parseInt(e.attr("data-index")),
                         a, n, s;
-                for (a = [t], e.parentsUntil("#layer-tree").each(function() {
-                                e = o(this), "LI" == e.prop("tagName") && a.push(parseInt(e.attr("data-index")))
-                        }), a.reverse(), s = Ki, n = 0; n < a.length; n++) s = s.children().eq(a[n]);
+                for (a = [t], e.parentsUntil("#layer-tree").each(function () {
+                        e = o(this), "LI" == e.prop("tagName") && a.push(parseInt(e.attr("data-index")))
+                }), a.reverse(), s = Ki, n = 0; n < a.length; n++) s = s.children().eq(a[n]);
                 return s
         }
 
@@ -4846,16 +4922,16 @@
                         if (e = Ea(_()), !e) return !0;
                         t = o("#layer-tree"), t.find(".selected").removeClass("selected");
                         for (var a = t, n = !1, s = 0; s < e.length && (a = a.children("ul").children("li[data-index=\"" + e[s] + "\"]"), a.hasClass(
-                                        "active") || !(e.length > s + 1)); s++)
+                                "active") || !(e.length > s + 1)); s++)
                                 if (s + 1 === e.length) {
                                         a.addClass("selected");
                                         var r = o("#layer-tree-ul");
                                         0 < r.length && r.scrollTop(t.offset().top - r.offset().top - r.height() / 2 + r.scrollTop()), n = !0
                                 } if (!0 !== n)
-                                for (var l = -1, s = 0; s < e.length; s++)(function(a) {
-                                        setTimeout(function() {
+                                for (var l = -1, s = 0; s < e.length; s++)(function (a) {
+                                        setTimeout(function () {
                                                 if (l++, t = t.children("ul").children("li[data-index=\"" + e[l] +
-                                                                "\"]"), t.hasClass("active") || t.find(
+                                                        "\"]"), t.hasClass("active") || t.find(
                                                                 ".layer-tree-wrap > .icon-arrow-down").trigger("click"),
                                                         l + 1 === e.length && 0 < t.length) {
                                                         t.addClass("selected");
@@ -4871,7 +4947,7 @@
         function Ma(e, t) {
                 var a = window.ypData["data-clickable-select"];
                 if ("single" === window.ypData.inspector && (t = "sharp"), "default" == t && !1 == window.minCrpdSlctr && K(a) && !1 != Ca(a, !0, !1, !
-                                1)) return a;
+                        1)) return a;
                 if ("defaultNoCache" == t && (t = "default"), null === e && (e = _()), void 0 === e || void 0 === e[0] || !1 === e[0] || null === e[0])
                         return !1;
                 var s = e[0].tagName;
@@ -4895,9 +4971,9 @@
                                 f) && !1 == h && !1 == y && 1 == Gi.find(f).length && ".active" != f) {
                                 var b = !0; - 1 == f.indexOf("#") && 0 >= v && (b = !1), b && ("sharp" == t ? -1 == Ce(d, !0).indexOf("nth-child") && (
                                         d = f + window.separator, g.push(f), u = !0) : (d = f + window.separator, g.push(f), u = !0))
-                        }!1 == u && (m = Gi.find(d + window.separator + f + window.separator + f + "," + d + window.separator + p + window.separator +
-                                        f).length, "default" == t && 0 < m && "" != _i(d).trim() ? d = _i(d).trim() + " > " + f + window
-                                .separator : d += f + window.separator), p = f
+                        } !1 == u && (m = Gi.find(d + window.separator + f + window.separator + f + "," + d + window.separator + p + window.separator +
+                                f).length, "default" == t && 0 < m && "" != _i(d).trim() ? d = _i(d).trim() + " > " + f + window
+                                        .separator : d += f + window.separator), p = f
                 }
                 if (m = Gi.find(d + window.separator + c + window.separator + c + "," + d + window.separator + f + window.separator + c).length, d = 0 <
                         m && 0 < d.length ? _i(d + " > " + c) : _i(d + window.separator + c), 1 < g.length && "#" != d.charAt(0)) {
@@ -4915,13 +4991,13 @@
                         if (1 < x.length) {
                                 var D, A, S;
                                 for (O = [], v = 0; v < x.length; v++) {
-                                        D = [], A = [], Gi.find(x[v]).each(function() {
+                                        D = [], A = [], Gi.find(x[v]).each(function () {
                                                 S = o(this), D.push(S.parents().length), A.push(S.prop("tagName"))
                                         });
-                                        var T = D.every(function(e, t, i) {
-                                                        return e === i[0]
-                                                }),
-                                                E = A.every(function(e, t, i) {
+                                        var T = D.every(function (e, t, i) {
+                                                return e === i[0]
+                                        }),
+                                                E = A.every(function (e, t, i) {
                                                         return e === i[0]
                                                 });
                                         T && E && O.push(x[v])
@@ -4930,8 +5006,11 @@
                         J(O) && (O = []);
                         var L = null;
                         if (0 < O.length ? L = O[O.length - 1] : 0 < x.length && (L = x[x.length - 1]), null != L) {
-                                var B = d.match(/(\s)(.*?)$/g).join("").toString();
-                                B = L + B, Ca(B, !0, !1, !1) && Ge(d, B) && (d = B)
+                                var dMatch = d.match(/(\s)(.*?)$/g);
+                                if (dMatch) {
+                                        var B = dMatch.join("").toString();
+                                        B = L + B, Ca(B, !0, !1, !1) && Ge(d, B) && (d = B)
+                                }
                         }
                 }
                 if (!1 == window.setSelector && (window.lastParentQueryStatus = t), "sharp" == t || "div" == d) return "div" == d && (d = "body div"),
@@ -4939,11 +5018,15 @@
                 if (-1 != Pn.indexOf(s.toLowerCase())) {
                         var M = [],
                                 Z;
-                        Gi.find(d).each(function() {
+                        Gi.find(d).each(function () {
                                 Z = o(this).prop("tagName"), -1 == M.indexOf(Z) && M.push(Z)
-                        }), 1 < M.length && !0 == /(\.|#)/g.test(c) ? d = o.trim(d.match(new RegExp("^(.*?)(?=" + Na(c) + "$)", "g")).join("")
-                                .toString()) + window.separator + s.toLowerCase() + c : Za(d, c, s) && (d = o.trim(d.match(new RegExp(
-                                "^(.*?)(?=" + Na(c) + "$)", "g")).join("").toString()) + window.separator + s.toLowerCase())
+                        });
+                        var prefixMatch = d.match(new RegExp("^(.*?)(?=" + Na(c) + "$)", "g"));
+                        if (prefixMatch) {
+                                1 < M.length && !0 == /(\.|#)/g.test(c) ? d = o.trim(prefixMatch.join("")
+                                        .toString()) + window.separator + s.toLowerCase() + c : Za(d, c, s) && (d = o.trim(prefixMatch.join("")
+                                                .toString()) + window.separator + s.toLowerCase())
+                        }
                 }
                 if (d = _i(d), -1 != d.indexOf(">")) {
                         var P = d.split(">").length,
@@ -4951,28 +5034,28 @@
                         for (v = 1; v < P; v++) Gi.find(d.replace(/ > /i, " ")).length == R && (d = d.replace(/ > /i, " "))
                 }
                 return (d = _i(d), "sharp" != t && /\.wp-block-gallery/i.test(d) && /\.wp-image-[0-9]+$/i.test(d) && (d = d.replace(
-                                /\s\.wp-image-[0-9]+/i, " img")), d = d.replace(/(^|\s)\.wpforms-field([a-zA-Z0-9_-]+)?\s/i, " "), d = d
-                        .replace(/(^|\s)\.wpuf-el\s/i, " "), "sharp" != t && (d = d.replace(/(^|\s)\.wpuf-name-field-([a-zA-Z0-9_-]+)?\s/i,
-                                " ")), /( |>)div$/g.test(d) && 20 <= Gi.find(d).length) ? Ce(d) : (window.ypOption.show_css_selector && (d = Da(
-                        d)), d)
+                        /\s\.wp-image-[0-9]+/i, " img")), d = d.replace(/(^|\s)\.wpforms-field([a-zA-Z0-9_-]+)?\s/i, " "), d = d
+                                .replace(/(^|\s)\.wpuf-el\s/i, " "), "sharp" != t && (d = d.replace(/(^|\s)\.wpuf-name-field-([a-zA-Z0-9_-]+)?\s/i,
+                                        " ")), /( |>)div$/g.test(d) && 20 <= Gi.find(d).length) ? Ce(d) : (window.ypOption.show_css_selector && (d = Da(
+                                                d)), d)
         }
 
         function Za(e, t, a) {
                 var i = Gi.find(e),
-                        n = Gi.find(o.trim(e.match(new RegExp("^(.*?)(?=" + Na(t) + "$)", "g")).join("").toString()) + window.separator + a
-                        .toLowerCase());
+                        prefixMatch = e.match(new RegExp("^(.*?)(?=" + Na(t) + "$)", "g")),
+                        n = prefixMatch ? Gi.find(o.trim(prefixMatch.join("").toString()) + window.separator + a.toLowerCase()) : Gi.find(a.toLowerCase());
                 if (1 == i.length && 1 == n.length) return !0;
                 if (i.length == n.length && /.|#/g.test(t)) {
                         var s = [],
                                 r = [];
-                        Gi.find(t).each(function() {
+                        Gi.find(t).each(function () {
                                 var e = o(this);
                                 s.push(e.parents().length), r.push(e.prop("tagName"))
                         });
-                        var l = s.every(function(e, t, i) {
-                                        return e === i[0]
-                                }),
-                                d = r.every(function(e, t, i) {
+                        var l = s.every(function (e, t, i) {
+                                return e === i[0]
+                        }),
+                                d = r.every(function (e, t, i) {
                                         return e === i[0]
                                 });
                         if (l && d) return !0
@@ -5034,10 +5117,10 @@
                                         g = E["margin-top"], w = E["margin-right"], h = E["margin-bottom"], y = E["margin-left"], v = E["padding-top"],
                                                 _ = E["padding-right"], b = E["padding-bottom"], x = E["padding-left"], 0 >= parseFloat(g) && (g =
                                                         "0px"), 0 >= parseFloat(h) && (h = "0px"), 0 >= parseFloat(w) && (w = "0px"), 0 >= parseFloat(
-                                                y) && (y = "0px"), k = y, z = w, O = parseInt(v), D = parseInt(_), S = parseInt(b), T = parseInt(x),
+                                                                y) && (y = "0px"), k = y, z = w, O = parseInt(v), D = parseInt(_), S = parseInt(b), T = parseInt(x),
                                                 0 == parseInt(v) && (v = "12px"), 0 == parseInt(_) && (_ = "10px"), 0 == parseInt(b) && (b = "12px"),
                                                 0 == parseInt(x) && (x = "12px"), on.find(".wyp-zero-m-h").removeClass("wyp-zero-m-h"), 0 == parseInt(
-                                                g) && n && (g = "10px", sn.active.find(".wyp-selected-boxed-margin-top").addClass("wyp-zero-m-h"))
+                                                        g) && n && (g = "10px", sn.active.find(".wyp-selected-boxed-margin-top").addClass("wyp-zero-m-h"))
                                 }
                                 var L = i.get(0);
                                 if (J(L)) return !1;
@@ -5051,8 +5134,8 @@
                                         N = B.bottom + M,
                                         H = Gi.height();
                                 !0 == n && 0 == parseInt(h) && Math.round(N) != H && Math.round(N + 2) != H && (h = "10px", sn.active.find(
-                                                ".wyp-selected-boxed-margin-bottom").addClass("wyp-zero-m-h")), !0 == n && Math.round(N) == H || Math
-                                        .round(N + 2) == H ? Ji.addClass("wyp-selected-bottom") : Ji.removeClass("wyp-selected-bottom");
+                                        ".wyp-selected-boxed-margin-bottom").addClass("wyp-zero-m-h")), !0 == n && Math.round(N) == H || Math
+                                                .round(N + 2) == H ? Ji.addClass("wyp-selected-bottom") : Ji.removeClass("wyp-selected-bottom");
                                 var W = o("#iframe").width(),
                                         F = W - Ki.width(),
                                         j = o(window).width() - F,
@@ -5064,14 +5147,14 @@
                                         var U = !1;
                                         W == parseFloat(2 * y) + P && 0 < parseFloat(y) ? U = !0 : 0 < i.parent().length && parseFloat(i.parent()
                                                 .width()) == 2 * parseFloat(y) + P && 0 < parseFloat(y) && (U = !0), W - F > Y + P + 30 && (on.find(
-                                                                ".wyp-zero-m-w").removeClass("wyp-zero-m-w"), 0 == parseInt(w) && n && (w = "10px",
+                                                        ".wyp-zero-m-w").removeClass("wyp-zero-m-w"), 0 == parseInt(w) && n && (w = "10px",
                                                                 U = !1, sn.active.find(".wyp-selected-boxed-margin-right").addClass("wyp-zero-m-w")),
                                                         0 == parseInt(y) && n && (y = "10px", U = !1, sn.active.find(".wyp-selected-boxed-margin-left")
                                                                 .addClass("wyp-zero-m-w"))), 30 < parseInt(g) && (r = parseInt(g) + "px"), 30 <
-                                                parseInt(w) && (l = parseInt(w) + "px"), 30 < parseInt(h) && (d = parseInt(h) + "px"), 30 < parseInt(
-                                                y) && (p = parseInt(y) + "px"), 30 < parseInt(v) && (c = parseInt(v) + "px"), 30 < parseInt(_) && (u =
-                                                        parseInt(_) + "px"), 30 < parseInt(b) && (m = parseInt(b) + "px"), 30 < parseInt(x) && (f =
-                                                        parseInt(x) + "px"), U && (p = "Auto", l = "Auto")
+                                                                parseInt(w) && (l = parseInt(w) + "px"), 30 < parseInt(h) && (d = parseInt(h) + "px"), 30 < parseInt(
+                                                                        y) && (p = parseInt(y) + "px"), 30 < parseInt(v) && (c = parseInt(v) + "px"), 30 < parseInt(_) && (u =
+                                                                                parseInt(_) + "px"), 30 < parseInt(b) && (m = parseInt(b) + "px"), 30 < parseInt(x) && (f =
+                                                                                        parseInt(x) + "px"), U && (p = "Auto", l = "Auto")
                                 }
                                 if (1 < R && 1 < P) {
                                         if (0 === on.find("." + t + "-top").length) {
@@ -5079,20 +5162,20 @@
                                                         "-left'></div><div class='" + t + "-right'></div>";
                                                 q += 10 >= parseFloat(g) ? "<div class='" + t + "-margin-top wyp-zero-m-h'>" + r + "</div>" :
                                                         "<div class='" + t + "-margin-top'>" + r + "</div>", q += 10 >= parseFloat(w) ? "<div class='" +
-                                                        t + "-margin-right wyp-zero-m-w'>" + l + "</div>" : "<div class='" + t + "-margin-right'>" + l +
+                                                                t + "-margin-right wyp-zero-m-w'>" + l + "</div>" : "<div class='" + t + "-margin-right'>" + l +
                                                         "</div>", q += 10 >= parseFloat(h) ? "<div class='" + t + "-margin-bottom wyp-zero-m-h'>" + d +
-                                                        "</div>" : "<div class='" + t + "-margin-bottom'>" + d + "</div>", q += 10 >= parseFloat(y) ?
-                                                        "<div class='" + t + "-margin-left wyp-zero-m-w'>" + p + "</div>" : "<div class='" + t +
-                                                        "-margin-left'>" + p + "</div>", q += "<div class='" + t + "-padding-left'>" + f +
-                                                        "</div><div class='" + t + "-padding-top'>" + c + "</div><div class='" + t +
-                                                        "<div class='" + t + "-padding-bottom'>" + m + "</div><div class='" + t + "-padding-right'>" + u + "</div>",
-                                                "wyp-selected-boxed" == t && (q += "<div class='wyp-resize-corner wyp-resize-corner-nw' data-dir='nw'></div><div class='wyp-resize-corner wyp-resize-corner-ne' data-dir='ne'></div><div class='wyp-resize-corner wyp-resize-corner-sw' data-dir='sw'></div><div class='wyp-resize-corner wyp-resize-corner-se' data-dir='se'></div>"),
-                                                sn.active.append(q)
+                                                                "</div>" : "<div class='" + t + "-margin-bottom'>" + d + "</div>", q += 10 >= parseFloat(y) ?
+                                                                        "<div class='" + t + "-margin-left wyp-zero-m-w'>" + p + "</div>" : "<div class='" + t +
+                                                                        "-margin-left'>" + p + "</div>", q += "<div class='" + t + "-padding-left'>" + f +
+                                                                        "</div><div class='" + t + "-padding-top'>" + c + "</div><div class='" + t +
+                                                                        "<div class='" + t + "-padding-bottom'>" + m + "</div><div class='" + t + "-padding-right'>" + u + "</div>",
+                                                        "wyp-selected-boxed" == t && (q += "<div class='wyp-resize-corner wyp-resize-corner-nw' data-dir='nw'></div><div class='wyp-resize-corner wyp-resize-corner-ne' data-dir='ne'></div><div class='wyp-resize-corner wyp-resize-corner-sw' data-dir='sw'></div><div class='wyp-resize-corner wyp-resize-corner-se' data-dir='se'></div>"),
+                                                        sn.active.append(q)
                                         } else s && (sn.active.find("." + t + "-margin-top").text(r), sn.active.find("." + t + "-margin-right").text(l),
                                                 sn.active.find("." + t + "-margin-bottom").text(d), sn.active.find("." + t + "-margin-left")
-                                                .text(p), sn.active.find("." + t + "-padding-top").text(c), sn.active.find("." + t +
-                                                        "-padding-right").text(u), sn.active.find("." + t + "-padding-bottom").text(m), sn
-                                                .active.find("." + t + "-padding-left").text(f));
+                                                        .text(p), sn.active.find("." + t + "-padding-top").text(c), sn.active.find("." + t +
+                                                                "-padding-right").text(u), sn.active.find("." + t + "-padding-bottom").text(m), sn
+                                                                        .active.find("." + t + "-padding-left").text(f));
                                         var $ = "." + t + "-top{top:" + I + "px !important;left:" + Y + "px !important;width:" + P +
                                                 "px !important;border-bottom:" + (R - 2) + "px solid rgba(66, 133, 244, 0.04) !important;}";
                                         if ($ += "." + t + "-bottom{top:" + N + "px !important;left:" + Y + "px !important;width:" + P +
@@ -5124,13 +5207,13 @@
                                                         "px !important;}", $ += "." + t + "-padding-right{transform: translate3d(" + parseFloat(ee) +
                                                         "px, " + I + "px, 0) !important;width:" + parseFloat(_) + "px !important;height:" + parseFloat(
                                                                 R) + "px !important;}", 0 == parseInt(O) && ($ += "." + t +
-                                                                "-padding-top:before{display:none !important;}"), 0 == parseInt(D) && ($ += "." + t +
-                                                                "-padding-right:before{display:none !important;}"), 0 == parseInt(S) && ($ += "." + t +
-                                                                "-padding-bottom:before{display:none !important;}"), 0 == parseInt(T) && ($ += "." + t +
-                                                                "-padding-left:before{display:none !important;}")
+                                                                        "-padding-top:before{display:none !important;}"), 0 == parseInt(D) && ($ += "." + t +
+                                                                                "-padding-right:before{display:none !important;}"), 0 == parseInt(S) && ($ += "." + t +
+                                                                                        "-padding-bottom:before{display:none !important;}"), 0 == parseInt(T) && ($ += "." + t +
+                                                                                                "-padding-left:before{display:none !important;}")
                                         }
                                         var ne = Ji.find("#wyp-drw-bx");
-                                        0 < ne.length ? ne.text($) : Ji.append("<style id='wyp-drw-bx'>" + $ + "</style>")
+                                        0 < ne.length ? ne.text($) : Ji.append("<style id='wyp-drw-bx'>" + $ + "</style>"), syncCspDocStyles(an)
                                 }
                         }
                 }
@@ -5141,13 +5224,13 @@
                 if (/\bhandheld\b|\baural\b|\bbraille\b|\bembossed\b|\bprojection\b|\btty\b|\btv\b|\bprint\b|\b3d-glasses\b/.test(e)) return !1;
                 if (/,|\bnot\b/.test(e)) return !1;
                 var a = parseFloat(Ki.css("fontSize"));
-                e = e.replace(/[0-9. ]+(rem|em)/g, function(e) {
+                e = e.replace(/[0-9. ]+(rem|em)/g, function (e) {
                         return parseFloat(e) * a + "px"
                 });
                 var i = e.match(/\((.*?)\)/g),
                         n = [];
-                return o.each(i, function(e, a) {
-                        return !1 == /max-width|min-width/.test(a) ? (t = !0, !1) : void(a = a.replace(/\(|\)|:|px|\s+/g, ""), a = a
+                return o.each(i, function (e, a) {
+                        return !1 == /max-width|min-width/.test(a) ? (t = !0, !1) : void (a = a.replace(/\(|\)|:|px|\s+/g, ""), a = a
                                 .replace(/min-width/g, ">"), a = a.replace(/max-width/g, "<"), a = a.replace(/(\d+)\.(\d+)/g,
                                         "$1"), n.push(a))
                 }), 0 === n.length && (t = !0), !1 == t && n.toString()
@@ -5155,7 +5238,7 @@
 
         function Na(e) {
                 return e.replace(/\\/g, "\\\\").replace(/\//g, "\\/").replace(/\./g, "\\.").replace(/\[/g, "\\[").replace(/\]/g, "\\]").replace(/\(/g,
-                                "\\(").replace(/\)/g, "\\)").replace(/\^/g, "\\^").replace(/\$/g, "\\$").replace(/\*/g, "\\*").replace(/\:/g, "\\:")
+                        "\\(").replace(/\)/g, "\\)").replace(/\^/g, "\\^").replace(/\$/g, "\\$").replace(/\*/g, "\\*").replace(/\:/g, "\\:")
                         .replace(/\+/g, "\\+").replace(/\?/g, "\\?").replace(/\{/g, "\\{").replace(/\}/g, "\\}").replace(/\|/g, "\\|")
         }
 
@@ -5163,8 +5246,8 @@
                 var t = null;
                 return t = -1 == e.indexOf(",") ? e.replace(/([^\d+])(\d+)/g, "$2$1").replace(/</g, " and smaller").replace(/\>/g, " and larger")
                         .replace(/\.\d+/g, "").replace(/(\d+)(\s|$)/g, "$1px$2") + " screen sizes" : "screen sizes " + e.replace(/</g, "smaller than ")
-                        .replace(/\>/g, "larger than ").replace(/\,/g, " and ").replace(/\.\d+/g, "").replace(/(\d+)(\s|$)/g, "$1px$2"), t = t.replace(
-                                /(\d+)\./g, ""), t
+                                .replace(/\>/g, "larger than ").replace(/\,/g, " and ").replace(/\.\d+/g, "").replace(/(\d+)(\s|$)/g, "$1px$2"), t = t.replace(
+                                        /(\d+)\./g, ""), t
         }
 
         function Wa(e) {
@@ -5186,21 +5269,21 @@
         function Fa(e, t) {
                 var a = [],
                         i;
-                return (o.each(e, function(e, n) {
+                return (o.each(e, function (e, n) {
                         -1 != n.indexOf(">") && -1 != n.indexOf(",") && -1 != n.indexOf("<") && (i = parseInt(Math.abs(n.split(
                                 ",")[0].replace(/(<|\>)/g, "") - t) + Math.abs(n.split(",")[1].replace(
-                                /(<|\>)/g, "") - t)), a.push({
-                                diff: i,
-                                index: e
-                        }))
-                }), 0 == a.length) ? null : (a.sort(function(e, t) {
+                                        /(<|\>)/g, "") - t)), a.push({
+                                                diff: i,
+                                                index: e
+                                        }))
+                }), 0 == a.length) ? null : (a.sort(function (e, t) {
                         return e.diff > t.diff ? 1 : t.diff > e.diff ? -1 : 0
                 }), e[a[0].index])
         }
 
         function ja(e, t) {
                 var a = null;
-                return o.each(e, function(e, i) {
+                return o.each(e, function (e, i) {
                         -1 != i.indexOf(">") && -1 == i.indexOf(",") && (i = parseInt(i.replace(/(<|\>|\,)/g, "")), (null == a || Math
                                 .abs(i - t) < Math.abs(a - t)) && (a = i))
                 }), a
@@ -5208,7 +5291,7 @@
 
         function Xa(e, t) {
                 var a = null;
-                return o.each(e, function(e, i) {
+                return o.each(e, function (e, i) {
                         -1 != i.indexOf("<") && -1 == i.indexOf(",") && (i = parseInt(i.replace(/(<|\>|\,)/g, "")), (null == a || Math
                                 .abs(i - t) < Math.abs(a - t)) && (a = i))
                 }), a
@@ -5221,10 +5304,10 @@
                         i = [],
                         n, s, r, l;
                 if (s = o("#iframe").width(), n = qa(!1, e, !0, !1), 0 == n.length) return !1;
-                if (o.each(n, function(e, n) {
-                                r = Ya(n), !1 !== r && (t.push(r), l = _i(n.replace("@media", "")), nn.matchMedia(l).matches ? a.push(r) : i
-                                        .push(r))
-                        }), 0 < a.length) {
+                if (o.each(n, function (e, n) {
+                        r = Ya(n), !1 !== r && (t.push(r), l = _i(n.replace("@media", "")), nn.matchMedia(l).matches ? a.push(r) : i
+                                .push(r))
+                }), 0 < a.length) {
                         var d = ja(a, s),
                                 p = Xa(a, s),
                                 c = Fa(a, s);
@@ -5255,18 +5338,18 @@
                                 continue
                         }
                         if ((O = _.ownerNode.className, O = O + " " + _.ownerNode.id, -1 == O.indexOf("wyp-drw-bx") && -1 == O.indexOf(
-                                        "wyp-ui-transform-hide")) && !(s && (-1 != O.indexOf("wyp-inline-data") || -1 != O.indexOf(
+                                "wyp-ui-transform-hide")) && !(s && (-1 != O.indexOf("wyp-inline-data") || -1 != O.indexOf(
                                         "wyp-live-css-data") || -1 != O.indexOf("wyp-styles-area"))) && !(o && -1 == O.indexOf("wyp-inline-data") && -
-                                        1 == O.indexOf("wyp-live-css-data") && -1 == O.indexOf("wyp-styles-area")) && (l = _.href, null == l && (l =
-                                                location.protocol + "//" + window.location.hostname), -1 == l.indexOf("waspthemes-llimphi") && -
-                                        1 == l.indexOf("animate") && -1 == l.indexOf("webkit") && -1 == l.indexOf("animation") && -1 == l.indexOf(
-                                                "keyframe") && -1 == l.indexOf("font") && -1 == l.indexOf("icon") && -1 == l.indexOf(
-                                        "googleapis.com") && -1 == l.indexOf("print") && -1 == l.indexOf("reset") && -1 == l.indexOf("player") && -1 ==
-                                        l.indexOf("video") && -1 == l.indexOf("audio") && "ie" != l && -1 == l.indexOf("ie6") && -1 == l.indexOf(
-                                        "ie7") && -1 == l.indexOf("ie8") && -1 == l.indexOf("ie9") && -1 == l.indexOf("ie10") && -1 == l.indexOf(
-                                        "ie11") && -1 == l.indexOf("jquery") && -1 == l.indexOf("color") && -1 == l.indexOf("skin") && -1 == l.indexOf(
-                                                "scheme") && -1 == l.indexOf("setting") && -1 == l.indexOf("admin")) && -1 != l.indexOf(location
-                                        .protocol + "//" + window.location.hostname)) {
+                                                1 == O.indexOf("wyp-live-css-data") && -1 == O.indexOf("wyp-styles-area")) && (l = _.href, null == l && (l =
+                                                        location.protocol + "//" + window.location.hostname), -1 == l.indexOf("waspthemes-llimphi") && -
+                                                        1 == l.indexOf("animate") && -1 == l.indexOf("webkit") && -1 == l.indexOf("animation") && -1 == l.indexOf(
+                                                                "keyframe") && -1 == l.indexOf("font") && -1 == l.indexOf("icon") && -1 == l.indexOf(
+                                                                        "googleapis.com") && -1 == l.indexOf("print") && -1 == l.indexOf("reset") && -1 == l.indexOf("player") && -1 ==
+                                                        l.indexOf("video") && -1 == l.indexOf("audio") && "ie" != l && -1 == l.indexOf("ie6") && -1 == l.indexOf(
+                                                                "ie7") && -1 == l.indexOf("ie8") && -1 == l.indexOf("ie9") && -1 == l.indexOf("ie10") && -1 == l.indexOf(
+                                                                        "ie11") && -1 == l.indexOf("jquery") && -1 == l.indexOf("color") && -1 == l.indexOf("skin") && -1 == l.indexOf(
+                                                                                "scheme") && -1 == l.indexOf("setting") && -1 == l.indexOf("admin")) && -1 != l.indexOf(location
+                                                                                        .protocol + "//" + window.location.hostname)) {
                                 try {
                                         h = _.cssRules
                                 } catch (t) {
@@ -5284,151 +5367,151 @@
                                                         if ((v = w[A], b = v.selectorText, !J(b)) && !1 == /(\*|\:|\@)/i.test(b) && !1 != Ca(b))
                                                                 if (b = b.trim(), e) - 1 == d.indexOf(x) && d.push(x);
                                                                 else if (!1 != a) Gi.find(xi(b)).hasClass("wyp-selected") && a in v.style && "" !== v
-                                                        .style[a] && -1 == d.indexOf(x) && d.push(x);
-                                                else if (Gi.find(xi(b)).hasClass("wyp-selected")) {
-                                                        u = [], m = [];
-                                                        for (var S = 0; S < v.style.length; S++) u.push(v.style[S]), m.push(v.style[u[S]]);
-                                                        for (var T = 0; T < u.length; T++)
-                                                                if (!/(-webkit-|-moz-|-o-|-ms-)/g.test(u[T]) && !/(\:|\{|\}|\(|\))/g.test(u[T])) {
-                                                                        if ("padding" == u[T]) {
-                                                                                u.push("padding-top", "padding-right", "padding-bottom",
-                                                                                "padding-left");
-                                                                                continue
-                                                                        } else if ("margin" == u[T]) {
-                                                                                u.push("margin-top", "margin-right", "margin-bottom", "margin-left");
-                                                                                continue
-                                                                        } else if ("overflow" == u[T]) {
-                                                                                u.push("overflow-x", "overflow-y");
-                                                                                continue
-                                                                        } else if ("border-width" == u[T]) {
-                                                                                u.push("border-top-width", "border-right-width", "border-bottom-width",
-                                                                                        "border-left-width");
-                                                                                continue
-                                                                        } else if ("border-style" == u[T]) {
-                                                                                u.push("border-top-style", "border-right-style", "border-bottom-style",
-                                                                                        "border-left-style");
-                                                                                continue
-                                                                        } else if ("border-color" == u[T]) {
-                                                                                u.push("border-top-color", "border-right-color", "border-bottom-color",
-                                                                                        "border-left-color");
-                                                                                continue
-                                                                        } else if ("border-top" == u[T]) {
-                                                                                u.push("border-top-width", "border-top-style", "border-top-color");
-                                                                                continue
-                                                                        } else if ("border-right" == u[T]) {
-                                                                                u.push("border-right-width", "border-right-style",
-                                                                                "border-right-color");
-                                                                                continue
-                                                                        } else if ("border-bottom" == u[T]) {
-                                                                                u.push("border-bottom-width", "border-bottom-style",
-                                                                                        "border-bottom-color");
-                                                                                continue
-                                                                        } else if ("border-left" == u[T]) {
-                                                                                u.push("border-left-width", "border-left-style", "border-left-color");
-                                                                                continue
-                                                                        } else if ("background" == u[T]) {
-                                                                                /(\s+|^)(#[a-zA-Z-0-9]{6}|#[a-zA-Z-0-9]{3}|rgb\(|rgba\()(\s+|$)/g.test(
-                                                                                                m[T]) && u.push("background-color"),
-                                                                                        /(\s+|^)url\((\s+|$)/g.test(m[T]) && u.push("background-image"),
-                                                                                        /(\s+|^)(left|top|right|bottom|center)(\s+|$)/g.test(m[T]) && u
-                                                                                        .push("background-position"),
-                                                                                        /(\s+|^)(auto|cover|contain)(\s+|$)/g.test(m[T]) && u.push(
-                                                                                                "background-size"), /(\s+|^)(repeat)(\s+|$)/g.test(m[
-                                                                                        T]) && u.push("background-repeat"),
-                                                                                        /(\s+|^)(padding-box|border-box|content-box)(\s+|$)/g.test(m[
-                                                                                        T]) && (u.push("background-origin"), u.push("background-clip")),
-                                                                                        /(\s+|^)(fixed|scroll|local)(\s+|$)/g.test(m[T]) && u.push(
-                                                                                                "background-attachment");
-                                                                                continue
-                                                                        } else if ("border-radius" == u[T]) {
-                                                                                u.push("border-top-left-radius", "border-top-right-radius",
-                                                                                        "border-bottom-right-radius",
-                                                                                        "border-bottom-left-radius");
-                                                                                continue
-                                                                        } else if ("flex" == u[T]) {
-                                                                                u.push("flex-grow"), 1 < u[T].split(/\+s/g).length && u.push(
-                                                                                        "flex-shrink"), 2 < u[T].split(/\+s/g).length && u.push(
-                                                                                        "flex-basis");
-                                                                                continue
-                                                                        } else if ("flex-flow" == u[T]) {
-                                                                                u.push("flex-direction"), -1 != u[T].indexOf(" ") && u.push(
-                                                                                "flex-wrap");
-                                                                                continue
-                                                                        } else if ("list-style" == u[T]) {
-                                                                                /(\s+|^)url\((\s+|$)/g.test(m[T]) && u.push("list-style-image"),
-                                                                                        /(\s+|^)(disc|armenian|circle|cjk-ideographic|decimal|decimal-leading-zero|georgian|hebrew|hiragana|hiragana-iroha|katakana|katakana-iroha|lower-alpha|lower-greek|lower-latin|lower-roman|none|square|upper-alpha|upper-greek|upper-latin|upper-roman)(\s+|$)/g
-                                                                                        .test(m[T]) && u.push("list-style-image"),
-                                                                                        /(\s+|^)(inside|outside)(\s+|$)/g.test(m[T]) && u.push(
-                                                                                                "list-style-position");
-                                                                                continue
-                                                                        } else if ("animation" == u[T]) {
-                                                                                u.push("animation-name", "animation-duration", "animation-delay"),
-                                                                                        /(\s+|^)(paused|running)(\s+|$)/g.test(m[T]) && u.push(
-                                                                                                "animation-play-state"),
-                                                                                        /(\s+|^)(forwards|backwards|both)(\s+|$)/g.test(m[T]) && u.push(
-                                                                                                "animation-fill-mode"),
-                                                                                        /(\s+|^)(normal|reverse|alternate|alternate-reverse)(\s+|$)/g
-                                                                                        .test(m[T]) && u.push("animation-direction"),
-                                                                                        /(\s+|^)(linear|ease|ease-in|ease-out|ease-in-out|step-start|step-end|steps\(|cubic-bezier\()(\s+|$)/g
-                                                                                        .test(m[T]) && u.push("animation-timing-function");
-                                                                                continue
-                                                                        } else if ("border" == u[T]) {
-                                                                                u.push("border-width", "border-style", "border-color");
-                                                                                continue
-                                                                        } else if ("font" == u[T]) {
-                                                                                u.push("font-size", "line-height", "font-family"),
-                                                                                        /(\s+|^)(normal|italic|oblique)(\s+|$)/g.test(m[T]) && u.push(
-                                                                                                "font-style"), /(\s+|^)(normal|small-caps)(\s+|$)/g
-                                                                                        .test(m[T]) && u.push("font-variant"),
-                                                                                        /(\s+|^)(100|200|300|400|500|600|700|800|900|normal|bold|bolder|lighter)(\s+|$)/g
-                                                                                        .test(m[T]) && u.push("font-weight");
-                                                                                continue
-                                                                        } else if ("transform" == u[T]) {
-                                                                                /scale\(/g.test(m[T]) && u.push("scale-transform"), /rotateX\(/g.test(m[
-                                                                                                T]) && u.push("rotatex-transform"), /rotateY\(/g.test(m[
-                                                                                                T]) && u.push("rotatey-transform"), /rotateZ\(/g.test(m[
-                                                                                                T]) && u.push("rotatez-transform"), /translatex\(/g
-                                                                                        .test(m[T]) && u.push("translate-x-transform"), /translatey\(/g
-                                                                                        .test(m[T]) && u.push("translate-y-transform"), /skewx\(/g.test(
-                                                                                                m[T]) && u.push("skew-x-transform"), /skewy\(/g.test(m[
-                                                                                                T]) && u.push("skew-y-transform");
-                                                                                continue
-                                                                        } else if ("filter" == u[T]) {
-                                                                                /blur\(/g.test(m[T]) && u.push("blur-filter"), /brightness\(/g.test(m[
-                                                                                        T]) && u.push("brightness-filter"), /contrast\(/g.test(
-                                                                                        m[T]) && u.push("contrast-filter"), /grayscale\(/g.test(
-                                                                                        m[T]) && u.push("grayscale-filter"), /invert\(/g.test(m[
-                                                                                        T]) && u.push("invert-filter"), /hue-rotate\(/g.test(m[
-                                                                                        T]) && u.push("hue-rotate-filter"), /saturate\(/g.test(
-                                                                                        m[T]) && u.push("saturate-filter"), /sepia\(/g.test(m[
-                                                                                        T]) && u.push("sepia-filter");
-                                                                                continue
-                                                                        } else if ("backdrop-filter" == u[T]) {
-                                                                                /blur\(/g.test(m[T]) && u.push("blur-backdrop-filter"), /brightness\(/g
-                                                                                        .test(m[T]) && u.push("brightness-backdrop-filter"),
-                                                                                        /contrast\(/g.test(m[T]) && u.push("contrast-backdrop-filter"),
-                                                                                        /grayscale\(/g.test(m[T]) && u.push(
-                                                                                        "grayscale-backdrop-filter"), /invert\(/g.test(m[T]) && u.push(
-                                                                                                "invert-backdrop-filter"), /hue-rotate\(/g.test(m[T]) &&
-                                                                                        u.push("hue-rotate-backdrop-filter"), /saturate\(/g.test(m[
-                                                                                        T]) && u.push("saturate-backdrop-filter"), /sepia\(/g.test(m[
-                                                                                        T]) && u.push("sepia-backdrop-filter");
-                                                                                continue
-                                                                        }
-                                                                        var E = Ya(x);
-                                                                        if (!1 !== E) {
-                                                                                for (v = u[T].trim(), C = Ga(x), f = !1, z = 0; z < c.length; z++)
-                                                                                        if (v == c[z].rule && x == c[z].query && C == c[z].order) {
-                                                                                                f = !0;
-                                                                                                break
-                                                                                        }! 1 == f && -1 == v.indexOf("outline-") && c.push({
-                                                                                        rule: v,
-                                                                                        query: x,
-                                                                                        order: C
-                                                                                })
-                                                                        }
+                                                                        .style[a] && -1 == d.indexOf(x) && d.push(x);
+                                                                else if (Gi.find(xi(b)).hasClass("wyp-selected")) {
+                                                                        u = [], m = [];
+                                                                        for (var S = 0; S < v.style.length; S++) u.push(v.style[S]), m.push(v.style[u[S]]);
+                                                                        for (var T = 0; T < u.length; T++)
+                                                                                if (!/(-webkit-|-moz-|-o-|-ms-)/g.test(u[T]) && !/(\:|\{|\}|\(|\))/g.test(u[T])) {
+                                                                                        if ("padding" == u[T]) {
+                                                                                                u.push("padding-top", "padding-right", "padding-bottom",
+                                                                                                        "padding-left");
+                                                                                                continue
+                                                                                        } else if ("margin" == u[T]) {
+                                                                                                u.push("margin-top", "margin-right", "margin-bottom", "margin-left");
+                                                                                                continue
+                                                                                        } else if ("overflow" == u[T]) {
+                                                                                                u.push("overflow-x", "overflow-y");
+                                                                                                continue
+                                                                                        } else if ("border-width" == u[T]) {
+                                                                                                u.push("border-top-width", "border-right-width", "border-bottom-width",
+                                                                                                        "border-left-width");
+                                                                                                continue
+                                                                                        } else if ("border-style" == u[T]) {
+                                                                                                u.push("border-top-style", "border-right-style", "border-bottom-style",
+                                                                                                        "border-left-style");
+                                                                                                continue
+                                                                                        } else if ("border-color" == u[T]) {
+                                                                                                u.push("border-top-color", "border-right-color", "border-bottom-color",
+                                                                                                        "border-left-color");
+                                                                                                continue
+                                                                                        } else if ("border-top" == u[T]) {
+                                                                                                u.push("border-top-width", "border-top-style", "border-top-color");
+                                                                                                continue
+                                                                                        } else if ("border-right" == u[T]) {
+                                                                                                u.push("border-right-width", "border-right-style",
+                                                                                                        "border-right-color");
+                                                                                                continue
+                                                                                        } else if ("border-bottom" == u[T]) {
+                                                                                                u.push("border-bottom-width", "border-bottom-style",
+                                                                                                        "border-bottom-color");
+                                                                                                continue
+                                                                                        } else if ("border-left" == u[T]) {
+                                                                                                u.push("border-left-width", "border-left-style", "border-left-color");
+                                                                                                continue
+                                                                                        } else if ("background" == u[T]) {
+                                                                                                /(\s+|^)(#[a-zA-Z-0-9]{6}|#[a-zA-Z-0-9]{3}|rgb\(|rgba\()(\s+|$)/g.test(
+                                                                                                        m[T]) && u.push("background-color"),
+                                                                                                        /(\s+|^)url\((\s+|$)/g.test(m[T]) && u.push("background-image"),
+                                                                                                        /(\s+|^)(left|top|right|bottom|center)(\s+|$)/g.test(m[T]) && u
+                                                                                                                .push("background-position"),
+                                                                                                        /(\s+|^)(auto|cover|contain)(\s+|$)/g.test(m[T]) && u.push(
+                                                                                                                "background-size"), /(\s+|^)(repeat)(\s+|$)/g.test(m[
+                                                                                                                        T]) && u.push("background-repeat"),
+                                                                                                        /(\s+|^)(padding-box|border-box|content-box)(\s+|$)/g.test(m[
+                                                                                                                T]) && (u.push("background-origin"), u.push("background-clip")),
+                                                                                                        /(\s+|^)(fixed|scroll|local)(\s+|$)/g.test(m[T]) && u.push(
+                                                                                                                "background-attachment");
+                                                                                                continue
+                                                                                        } else if ("border-radius" == u[T]) {
+                                                                                                u.push("border-top-left-radius", "border-top-right-radius",
+                                                                                                        "border-bottom-right-radius",
+                                                                                                        "border-bottom-left-radius");
+                                                                                                continue
+                                                                                        } else if ("flex" == u[T]) {
+                                                                                                u.push("flex-grow"), 1 < u[T].split(/\+s/g).length && u.push(
+                                                                                                        "flex-shrink"), 2 < u[T].split(/\+s/g).length && u.push(
+                                                                                                                "flex-basis");
+                                                                                                continue
+                                                                                        } else if ("flex-flow" == u[T]) {
+                                                                                                u.push("flex-direction"), -1 != u[T].indexOf(" ") && u.push(
+                                                                                                        "flex-wrap");
+                                                                                                continue
+                                                                                        } else if ("list-style" == u[T]) {
+                                                                                                /(\s+|^)url\((\s+|$)/g.test(m[T]) && u.push("list-style-image"),
+                                                                                                        /(\s+|^)(disc|armenian|circle|cjk-ideographic|decimal|decimal-leading-zero|georgian|hebrew|hiragana|hiragana-iroha|katakana|katakana-iroha|lower-alpha|lower-greek|lower-latin|lower-roman|none|square|upper-alpha|upper-greek|upper-latin|upper-roman)(\s+|$)/g
+                                                                                                                .test(m[T]) && u.push("list-style-image"),
+                                                                                                        /(\s+|^)(inside|outside)(\s+|$)/g.test(m[T]) && u.push(
+                                                                                                                "list-style-position");
+                                                                                                continue
+                                                                                        } else if ("animation" == u[T]) {
+                                                                                                u.push("animation-name", "animation-duration", "animation-delay"),
+                                                                                                        /(\s+|^)(paused|running)(\s+|$)/g.test(m[T]) && u.push(
+                                                                                                                "animation-play-state"),
+                                                                                                        /(\s+|^)(forwards|backwards|both)(\s+|$)/g.test(m[T]) && u.push(
+                                                                                                                "animation-fill-mode"),
+                                                                                                        /(\s+|^)(normal|reverse|alternate|alternate-reverse)(\s+|$)/g
+                                                                                                                .test(m[T]) && u.push("animation-direction"),
+                                                                                                        /(\s+|^)(linear|ease|ease-in|ease-out|ease-in-out|step-start|step-end|steps\(|cubic-bezier\()(\s+|$)/g
+                                                                                                                .test(m[T]) && u.push("animation-timing-function");
+                                                                                                continue
+                                                                                        } else if ("border" == u[T]) {
+                                                                                                u.push("border-width", "border-style", "border-color");
+                                                                                                continue
+                                                                                        } else if ("font" == u[T]) {
+                                                                                                u.push("font-size", "line-height", "font-family"),
+                                                                                                        /(\s+|^)(normal|italic|oblique)(\s+|$)/g.test(m[T]) && u.push(
+                                                                                                                "font-style"), /(\s+|^)(normal|small-caps)(\s+|$)/g
+                                                                                                                        .test(m[T]) && u.push("font-variant"),
+                                                                                                        /(\s+|^)(100|200|300|400|500|600|700|800|900|normal|bold|bolder|lighter)(\s+|$)/g
+                                                                                                                .test(m[T]) && u.push("font-weight");
+                                                                                                continue
+                                                                                        } else if ("transform" == u[T]) {
+                                                                                                /scale\(/g.test(m[T]) && u.push("scale-transform"), /rotateX\(/g.test(m[
+                                                                                                        T]) && u.push("rotatex-transform"), /rotateY\(/g.test(m[
+                                                                                                                T]) && u.push("rotatey-transform"), /rotateZ\(/g.test(m[
+                                                                                                                        T]) && u.push("rotatez-transform"), /translatex\(/g
+                                                                                                                                .test(m[T]) && u.push("translate-x-transform"), /translatey\(/g
+                                                                                                                                        .test(m[T]) && u.push("translate-y-transform"), /skewx\(/g.test(
+                                                                                                                                                m[T]) && u.push("skew-x-transform"), /skewy\(/g.test(m[
+                                                                                                                                                        T]) && u.push("skew-y-transform");
+                                                                                                continue
+                                                                                        } else if ("filter" == u[T]) {
+                                                                                                /blur\(/g.test(m[T]) && u.push("blur-filter"), /brightness\(/g.test(m[
+                                                                                                        T]) && u.push("brightness-filter"), /contrast\(/g.test(
+                                                                                                                m[T]) && u.push("contrast-filter"), /grayscale\(/g.test(
+                                                                                                                        m[T]) && u.push("grayscale-filter"), /invert\(/g.test(m[
+                                                                                                                                T]) && u.push("invert-filter"), /hue-rotate\(/g.test(m[
+                                                                                                                                        T]) && u.push("hue-rotate-filter"), /saturate\(/g.test(
+                                                                                                                                                m[T]) && u.push("saturate-filter"), /sepia\(/g.test(m[
+                                                                                                                                                        T]) && u.push("sepia-filter");
+                                                                                                continue
+                                                                                        } else if ("backdrop-filter" == u[T]) {
+                                                                                                /blur\(/g.test(m[T]) && u.push("blur-backdrop-filter"), /brightness\(/g
+                                                                                                        .test(m[T]) && u.push("brightness-backdrop-filter"),
+                                                                                                        /contrast\(/g.test(m[T]) && u.push("contrast-backdrop-filter"),
+                                                                                                        /grayscale\(/g.test(m[T]) && u.push(
+                                                                                                                "grayscale-backdrop-filter"), /invert\(/g.test(m[T]) && u.push(
+                                                                                                                        "invert-backdrop-filter"), /hue-rotate\(/g.test(m[T]) &&
+                                                                                                        u.push("hue-rotate-backdrop-filter"), /saturate\(/g.test(m[
+                                                                                                                T]) && u.push("saturate-backdrop-filter"), /sepia\(/g.test(m[
+                                                                                                                        T]) && u.push("sepia-backdrop-filter");
+                                                                                                continue
+                                                                                        }
+                                                                                        var E = Ya(x);
+                                                                                        if (!1 !== E) {
+                                                                                                for (v = u[T].trim(), C = Ga(x), f = !1, z = 0; z < c.length; z++)
+                                                                                                        if (v == c[z].rule && x == c[z].query && C == c[z].order) {
+                                                                                                                f = !0;
+                                                                                                                break
+                                                                                                        } !1 == f && -1 == v.indexOf("outline-") && c.push({
+                                                                                                                rule: v,
+                                                                                                                query: x,
+                                                                                                                order: C
+                                                                                                        })
+                                                                                        }
+                                                                                }
                                                                 }
-                                                }
                                         }
                         }
                 }
@@ -5438,23 +5521,23 @@
         function $a(e) {
                 if (0 == o(".ed-pnl-list > li.active .op-g").length) return !1;
                 var t = qa(!1, !1, !1, !0).reverse();
-                t.sort(function(e, t) {
+                t.sort(function (e, t) {
                         return e.order - t.order
                 });
                 var a;
-                4 == o.map(t, function(e) {
+                4 == o.map(t, function (e) {
                         if (/border-(.*?)-style/g.test(e.rule)) return a = e, !0
                 }).length && t.push({
                         rule: "border-style",
                         query: a.query,
                         order: a.order
-                }), 4 == o.map(t, function(e) {
+                }), 4 == o.map(t, function (e) {
                         if (/border-(.*?)-width/g.test(e.rule)) return a = e, !0
                 }).length && t.push({
                         rule: "border-width",
                         query: a.query,
                         order: a.order
-                }), 4 == o.map(t, function(e) {
+                }), 4 == o.map(t, function (e) {
                         if (/border-(.*?)-color/g.test(e.rule)) return a = e, !0
                 }).length && t.push({
                         rule: "border-color",
@@ -5466,21 +5549,21 @@
                 var n, s, r, l, d, p, c, u;
                 i.append("<div class='pr-res-ite' data-info='-' title='" + qi.all_msg +
                         "' data-insert-media='desktop' data-responsive-size='all'><span class='yicon icon-desktop'></span>All<span class='yicon icon-no-alt'></span></div>"
-                        );
+                );
                 for (var m = 0; m < t.length; m++) {
                         n = t[m].rule, s = t[m].query;
                         try {
                                 if (0 == o("#" + n + "-group").length) continue
                         } catch (t) {
                                 continue
-                        }(r = o("#" + n + "-group"), n == e) && (l = Ya(s), !1 !== l) && (0 < i.find("[data-responsive-size='" + l + "']").length || (
+                        } (r = o("#" + n + "-group"), n == e) && (l = Ya(s), !1 !== l) && (0 < i.find("[data-responsive-size='" + l + "']").length || (
                                 d = l.replace(/</g, "max ").replace(/\>/g, "min. ").replace(/\,/g, " & ").replace(/\.\d+/g, "").replace(
                                         /(\d+)(\s|$)/g, "$1px$2"), p = Ha(l), c = parseInt(mi(l.replace(/</g, "").replace(/\>/g, ""))), u = "",
                                 -1 == l.indexOf(",") && -1 == l.indexOf("and") && (-1 != l.indexOf(">") && (u = "(min-width:" + c + "px)"), -
                                         1 != l.indexOf("<") && (u = "(max-width:" + c + "px)")), i.append(
-                                        "<div class='pr-res-ite' data-info='-' title='" + p + "' data-insert-media='" + u +
-                                        "' data-responsive-size='" + l + "'><span class='yicon icon-smartphone'></span>" + d +
-                                        "<span class='yicon icon-no-alt'></span></div>")))
+                                                "<div class='pr-res-ite' data-info='-' title='" + p + "' data-insert-media='" + u +
+                                                "' data-responsive-size='" + l + "'><span class='yicon icon-smartphone'></span>" + d +
+                                                "<span class='yicon icon-no-alt'></span></div>")))
                 }
                 o(".pr-res-ite").tooltip({
                         template: "<div class=\"tooltip small-tooltip\"><div class=\"tooltip-arrow\"></div><div class=\"tooltip-inner\"></div></div>",
@@ -5521,7 +5604,7 @@
                 o(".breakpoint-bar .breakpoint-item").removeClass("focus active"), t.removeAttr("data-before"), t.find(".device-size").text(e.attr(
                         "data-breakpoint")), e.addClass("focus"), e.nextAll(".breakpoint-item").addClass("active"), C() && _e();
                 var a = e.attr("data-breakpoint");
-                o("#iframe").width(a), j(), setTimeout(function() {
+                o("#iframe").width(a), j(), setTimeout(function () {
                         Ze(), ce(), j(), ye(), we()
                 }, window.YellowDelay)
         }
@@ -5554,7 +5637,7 @@
                         .scrollLeft())), p = o(nn).width(), (null == e || null == e) && (e = _a()), (null == t || null == t) && (t = "default");
                 var y;
                 y = "multiple" == t ? e : C() ? Gi.find(e + ":in-viewport").not(".wyp-selected,.wyp-multiple-selected") : Gi.find(e + ":in-viewport")
-                        .not(".wyp-multiple-selected"), "multiple" != t && sn.other.empty(), y.each(function(e) {
+                        .not(".wyp-multiple-selected"), "multiple" != t && sn.other.empty(), y.each(function (e) {
                                 if (s = o(this), r = s.attr("class"), "multiple" == t && (e = "multiple"), 200 < e) return !1;
                                 if (h = s.prop("tagName"), null === s) return !0;
                                 if ("HTML" == h || "BODY" == h) return !0;
@@ -5567,10 +5650,10 @@
                                 if (f + m > p && (f = p - m), 1 < g && 1 < f) {
                                         var y = "";
                                         /(^|\s)wyp-selected($|\s)/.test(r) && (y = " fast-selected-box"), 0 === sn.other.find(
-                                                        ".wyp-selected-others-" + e + "-box").length ? n +=
-                                                "<div class='wyp-selected-others-box" + y + " wyp-selected-others-" + e +
-                                                "-box' style='transform:translate3d(" + m + "px, " + u + "px, 0) !important;width:" +
-                                                parseFloat(f) + "px !important;height:" + parseFloat(g) + "px !important;'></div>" : sn.other
+                                                ".wyp-selected-others-" + e + "-box").length ? n +=
+                                        "<div class='wyp-selected-others-box" + y + " wyp-selected-others-" + e +
+                                        "-box' style='transform:translate3d(" + m + "px, " + u + "px, 0) !important;width:" +
+                                        parseFloat(f) + "px !important;height:" + parseFloat(g) + "px !important;'></div>" : sn.other
                                                 .find(".wyp-selected-others-" + e + "-box").attr("style", "transform:translate3d(" + m +
                                                         "px, " + u + "px, 0) !important;width:" + parseFloat(f) + "px !important;height:" +
                                                         parseFloat(g) + "px !important;")
@@ -5605,9 +5688,9 @@
                 0 > u && (u = 0), !0 !== window.ypOption.fixed_left_bar && !1 == tn.hasClass("wyp-res-mod") && !1 == tn.hasClass("wyp-cln-lo-manual") &&
                         !1 == tn.hasClass("wyp-clean-look") && u - l.left <= window.leftBarSize.right && c - s - l.top <= window.leftBarSize.bottom && (
                                 u = window.leftBarSize.right + l.left), t.css({
-                                left: u + "px",
-                                top: c + "px"
-                        });
+                                        left: u + "px",
+                                        top: c + "px"
+                                });
                 var m;
                 if (c - l.top >= d + s - 25) t.addClass("wyp-fixed-tooltip wyp-fixed-tooltip-bottom"), u - l.left < o("#ed-elt-tr").width() && t
                         .addClass("wyp-fixed-tooltip-parentbar"), t.css("left", u + "px");
@@ -5634,13 +5717,13 @@
 
         function si() {
                 k({
-                                title: qi.page_information_cant_be_retrieved,
-                                text: qi.page_information_cant_be_retrieved_msg,
-                                customClass: "wyp-page-information-cant-be-retrieved",
-                                noButton: !0
-                        }), o(".loading-files").text(""), o(".wyp-iframe-loader").css("background-image", "none"), o(
-                                ".sa-error-container,.sa-button-container").css("display", "none"), o(".editor-style-ok p").css("margin-bottom", "0px"),
-                        o(document).on("keyup keydown", function(t) {
+                        title: qi.page_information_cant_be_retrieved,
+                        text: qi.page_information_cant_be_retrieved_msg,
+                        customClass: "wyp-page-information-cant-be-retrieved",
+                        noButton: !0
+                }), o(".loading-files").text(""), o(".wyp-iframe-loader").css("background-image", "none"), o(
+                        ".sa-error-container,.sa-button-container").css("display", "none"), o(".editor-style-ok p").css("margin-bottom", "0px"),
+                        o(document).on("keyup keydown", function (t) {
                                 var e = t.keyCode || t.which;
                                 if (27 == e) return !1
                         })
@@ -5648,10 +5731,10 @@
 
         function oi(e) {
                 "block" == o(".inspector-sublist").css("display") && !1 == o(e.target).is(
-                                ".cursor-main-btn,.cursor-main-btn *,.inspector-sublist,.inspector-sublist *") && o(".inspector-sublist").hide(),
+                        ".cursor-main-btn,.cursor-main-btn *,.inspector-sublist,.inspector-sublist *") && o(".inspector-sublist").hide(),
                         "block" == o(".interface-settings").css("display") && !1 == o(e.target).is(
                                 ".left-menu-btn,.left-menu-btn *,.interface-settings,.interface-settings *") && (o(".left-menu-btn").toggleClass(
-                                "yhover"), o(".interface-settings").hide());
+                                        "yhover"), o(".interface-settings").hide());
                 if (window.ypData["wyp-just-dragged"]) {
                         window.ypData["wyp-just-dragged"] = !1;
                         return "cursor" === window.ypData.inspector ? void 0 : (e.stopPropagation(), e.preventDefault(), !1);
@@ -5669,7 +5752,7 @@
                 if (tn.hasClass("wyp-tooltip-input-blur-only")) return !1;
                 if (window.ypData["wyp-css-ed-act"] && n.blur(), "cursor" !== window.ypData.inspector && window.ypData["wyp-met-dis"]) {
                         if ((1 == e.which || void 0 === e.which) && (e.stopPropagation(), e.preventDefault()), Ji.hasClass(
-                                        "wyp-animate-manager-playing")) return !1;
+                                "wyp-animate-manager-playing")) return !1;
                         if (window.ypData["wyp-visual-edited"]) return window.ypData["wyp-visual-edited"] = void 0, !1;
                         if (window.ypData["wyp-element-resized"] || window.ypData["resize-time-delay"]) return window.ypData["wyp-element-resized"] =
                                 void 0, window.ypData["resize-time-delay"] = void 0, !1;
@@ -5708,7 +5791,7 @@
                                                 title: qi.closeAnim,
                                                 showCancelButton: !0,
                                                 confirmButtonText: "Close"
-                                        }, function() {
+                                        }, function () {
                                                 ae(!0)
                                         }), !1;
                                         if (C() && window.ypData["wyp-control-key-down"] && 0 === r.parents(".wyp-selected").length) {
@@ -5716,9 +5799,9 @@
                                                         var u = _a(),
                                                                 m = Ma(r, "sharp");
                                                         sn.other.find(".wyp-selected-others-multiple-box").remove(), Gi.find(
-                                                                        ".wyp-multiple-selected").addClass("wyp-selected-others").removeClass(
+                                                                ".wyp-multiple-selected").addClass("wyp-selected-others").removeClass(
                                                                         "wyp-multiple-selected"), L(u + "," + m), Q(u + "," + m, _(), !0), r
-                                                                .blur()
+                                                                                .blur()
                                                 }
                                                 return !1
                                         }
@@ -5733,14 +5816,14 @@
                                         window.mouseoverTrigger || Q(Ma(r, "default"), r, !1);
                                         r.blur();
                                 } else if (!1 === C()) {
-                                if (window.visualResizingType = "width", window.ResizeSelectedBorder = "right", window.styleAttrBeforeChange = r.attr(
+                                        if (window.visualResizingType = "width", window.ResizeSelectedBorder = "right", window.styleAttrBeforeChange = r.attr(
                                                 "style"), d = r.get(0), J(d)) return !1;
-                                l = Ra(d), window.elementOffsetLeft = l.left, window.elementOffsetRight = l.right, r.width(parseFloat(r.width() + 10)),
-                                        window.ResizeSelectedBorder = window.elementOffsetLeft == l.left && window.elementOffsetRight != l.right ?
-                                        "right" : window.elementOffsetLeft != l.left && window.elementOffsetRight == l.right ? "left" : "right", K(
-                                                window.styleAttrBeforeChange) ? r.attr("style", window.styleAttrBeforeChange) : (r.removeAttr("style"),
-                                                window.styleAttrBeforeChange = null), window.mouseoverTrigger || Q(Ma(r, "default"), r, !1), r.blur()
-                        }
+                                        l = Ra(d), window.elementOffsetLeft = l.left, window.elementOffsetRight = l.right, r.width(parseFloat(r.width() + 10)),
+                                                window.ResizeSelectedBorder = window.elementOffsetLeft == l.left && window.elementOffsetRight != l.right ?
+                                                        "right" : window.elementOffsetLeft != l.left && window.elementOffsetRight == l.right ? "left" : "right", K(
+                                                                window.styleAttrBeforeChange) ? r.attr("style", window.styleAttrBeforeChange) : (r.removeAttr("style"),
+                                                                        window.styleAttrBeforeChange = null), window.mouseoverTrigger || Q(Ma(r, "default"), r, !1), r.blur()
+                                }
                 }
                 return "cursor" === window.ypData.inspector ? void 0 : (e.stopPropagation(), e.preventDefault(), !1)
         }
@@ -5773,7 +5856,7 @@
                                 var s = n.getBoundingClientRect().width,
                                         r = Ra(n);
                                 if (!isInsideSelected && 0 >= a.parents(".wyp-selected").length && 0 >= a.parents(".wyp-selected-others").length && "none" != a.css(
-                                                "display") && "0" != a.css("opacity") && "hidden" != a.css("visibility") && 10 <= r.height) {
+                                        "display") && "0" != a.css("opacity") && "hidden" != a.css("visibility") && 10 <= r.height) {
                                         var l = Math.round(r.top + scTop),
                                                 d = Math.round(r.left + scLeft),
                                                 p = Math.round(r.height),
@@ -5781,9 +5864,9 @@
                                         guideRects.push({ left: d, top: l, width: w, height: p });
                                         0 >= Ji.find("[data-wyp-top=\"" + l + "\"][data-wyp-left=\"" + d + "\"][data-wyp-width=\"" + s +
                                                 "\"][data-wyp-height=\"" + p + "\"]").length && a.addClass("wyp-smrt-gd-el").attr(
-                                                "data-wyp-top", l).attr("data-wyp-left", d).attr("data-wyp-top-round", ci(l)).attr(
-                                                "data-wyp-bottom-round", ci(l + p)).attr("data-wyp-left-round", ci(d)).attr(
-                                                "data-wyp-right-round", ci(d + s)).attr("data-wyp-width", s).attr("data-wyp-height", p)
+                                                        "data-wyp-top", l).attr("data-wyp-left", d).attr("data-wyp-top-round", ci(l)).attr(
+                                                                "data-wyp-bottom-round", ci(l + p)).attr("data-wyp-left-round", ci(d)).attr(
+                                                                        "data-wyp-right-round", ci(d + s)).attr("data-wyp-width", s).attr("data-wyp-height", p)
                                 }
                         }
                 }
@@ -5804,15 +5887,15 @@
         function li() {
                 sn.extra.find(".wyp-x-distance-border,.wyp-y-distance-border,.wyp-helper-tooltip").remove(), Ji.find(".wyp-smrt-gd-el").removeClass(
                         "wyp-smrt-gd-el").removeAttr("data-wyp-top").removeAttr("data-wyp-left").removeAttr("data-wyp-width").removeAttr(
-                        "data-wyp-top-round").removeAttr("data-wyp-bottom-round").removeAttr("data-wyp-left-round").removeAttr(
-                        "data-wyp-right-round").removeAttr("data-wyp-height")
+                                "data-wyp-top-round").removeAttr("data-wyp-bottom-round").removeAttr("data-wyp-left-round").removeAttr(
+                                        "data-wyp-right-round").removeAttr("data-wyp-height")
         }
 
         function di(e, t) {
                 var a = e.parentsUntil("body"),
                         i = !1,
                         n;
-                return a.each(function() {
+                return a.each(function () {
                         if (n = o(this).hasClass(t), n) return i = !0, !1
                 }), i
         }
@@ -5863,20 +5946,20 @@
                 return "undefined" != typeof e && "" != e ? (e = e.replace(/\:/g, "yp-sym-p").replace(/\^/g, "yp-sym-a").replace(/\#/g, "yp-sym-c")
                         .replace(/\+/g, "yp-sym-o").replace(/\$/g, "yp-sym-q").replace(/\(/g, "yp-sym-e").replace(/\)/g, "yp-sym-s").replace(
                                 /\[/g, "yp-sym-g").replace(/\]/g, "yp-sym-x").replace(/\=/g, "yp-sym-k").replace(/\*/g, "yp-sym-n").replace(
-                                /\-/g, "yp-sym-t").replace(/\./g, "yp-sym-u").replace(/\>/g, "yp-sym-l").replace(/\,/g, "yp-sym-b").replace(
-                                /\~/g, "yp-sym-m").replace(/\@/g, "yp-sym-i").replace(/\//g, "yp-sym-y").replace(/\!/g, "yp-sym-v").replace(
-                                /[^a-zA-Z0-9_\^\#\+\$\(\)\[\]\=\*\-\:\.\>\,\~\@\/\!]/g, ""), e) : ""
+                                        /\-/g, "yp-sym-t").replace(/\./g, "yp-sym-u").replace(/\>/g, "yp-sym-l").replace(/\,/g, "yp-sym-b").replace(
+                                                /\~/g, "yp-sym-m").replace(/\@/g, "yp-sym-i").replace(/\//g, "yp-sym-y").replace(/\!/g, "yp-sym-v").replace(
+                                                        /[^a-zA-Z0-9_\^\#\+\$\(\)\[\]\=\*\-\:\.\>\,\~\@\/\!]/g, ""), e) : ""
         }
 
         function hi(e) {
-                var t = e.filter(function(t, a) {
+                var t = e.filter(function (t, a) {
                         return e.indexOf(t) == a
                 });
                 return t.filter(Boolean)
         }
 
         function yi(e) {
-                return e.replace(/\w\S*/g, function(e) {
+                return e.replace(/\w\S*/g, function (e) {
                         return e.charAt(0).toUpperCase() + e.substr(1).toLowerCase()
                 })
         }
@@ -5891,12 +5974,12 @@
                         .replace(/\bli\b/g, "list item").replace(/(\bul\b|\bol\b)/g, "list").replace(/\ba\b/g, "link").replace(/\bp\b/g, "paragraph")
                         .replace(/(\bh1\b|\bh2\b|\bh3\b|\bh4\b|\bh5\b|\bh6\b)/g, "heading").replace(/\bbr\b/g, "line break").replace(/\bhr\b/g,
                                 "horizontal rule").replace(/\bb\b/g, "bold tag").replace(/\b(em|i)\b/g, "italic tag").replace(/\bpre\b/g,
-                                "preformatted").replace(/\btable\b/g, "table").replace(/\btr\b/g, "table row").replace(/\btd\b/g, "table data").replace(
-                                /\bbutton\b/g, "button").replace(/\bcenter\b/g, "centred block").replace(/\bdl\b/g, "definition list").replace(
-                                /\bdt\b/g, "definition term").replace(/\bdd\b/g, "definition description").replace(/\btextarea\b/g, "text area")
+                                        "preformatted").replace(/\btable\b/g, "table").replace(/\btr\b/g, "table row").replace(/\btd\b/g, "table data").replace(
+                                                /\bbutton\b/g, "button").replace(/\bcenter\b/g, "centred block").replace(/\bdl\b/g, "definition list").replace(
+                                                        /\bdt\b/g, "definition term").replace(/\bdd\b/g, "definition description").replace(/\btextarea\b/g, "text area")
                         .replace(/\btbody\b/g, "body of table").replace(/\bthead\b/g, "head of table").replace(/\btfoot\b/g, "foot of table").replace(
                                 /\bu\b/g, "underline text tag").replace(/\bq\b/g, "quotation tag").replace(/\bcite\b/g, "citation").replace(/\btime\b/g,
-                                "time tag").replace(/\bcaption\b/g, "caption of table").replace(/\binput\b/g, "input").replace(/\bspan\b/g, "span tag")
+                                        "time tag").replace(/\bcaption\b/g, "caption of table").replace(/\binput\b/g, "input").replace(/\bspan\b/g, "span tag")
                         .replace(/\bstrong\b/g, "strong tag").replace(/\bsmall\b/g, "small tag").replace(/\bdiv\b/g, "division").replace(/\bimg\b/g,
                                 "image").replace(/\bnav\b/g, "navigation"), 0 == e.length && (e = "Unknown Element"), _i(yi(e))
         }
@@ -5910,8 +5993,8 @@
                         if (!1 == n ? o = Si(e, a) : (o = n, ("false" == o || !1 == o) && (o = Si(e, a))), !0 == t) {
                                 var r = Gi.find(e).length;
                                 if (o = o.replace(
-                                                / \((onscreen|hover|click|focus|link|visited|active|checked|disabled|enabled|invalid|valid)\)(\s+)?$/gi,
-                                                ""), 1 < r) return !1 == n ? o.plural() + " (" + r + ")" : o + " (" + r + ")";
+                                        / \((onscreen|hover|click|focus|link|visited|active|checked|disabled|enabled|invalid|valid)\)(\s+)?$/gi,
+                                        ""), 1 < r) return !1 == n ? o.plural() + " (" + r + ")" : o + " (" + r + ")";
                                 if (/\:nth-child\([0-9]+\)$/gi.test(e)) {
                                         var l = e.match(/:nth-child\([0-9]+\)$/i);
                                         if (l && l[0]) return o + " #" + l[0].replace(/[^0-9]+/g, "")
@@ -5927,14 +6010,16 @@
         }
 
         function xi(e, t, a, i, n) {
-                return !0 === t && (e = e.replace(/\:(hover|focus|link|visited|active|checked|disabled|enabled|invalid|valid)/g, ""), e = e.replace(
-                                        /\:yp-onscreen/g, ".yp_onscreen").replace(/\:yp-focus/g, ".yp_focus").replace(/\:yp-hover/g, ".yp_hover")
-                                .replace(/\:yp-click/g, ".yp_click")), !0 === a && (e = e.replace(
-                                /:(:)?(after|before|first-letter|first-line|selection)/g, "")), !0 === i && (e = e.replace(
-                                        /body\.yp-selector-(hover|focus|link|visited|active|checked|disabled|enabled|invalid|valid)\./g, "body."), e = e
-                                .replace(/body\.yp-selector-(hover|focus|link|visited|active|checked|disabled|enabled|invalid|valid)$/g, "body"), e = e
-                                .replace(/(body)?\.yp-selector-(hover|focus|link|visited|active|checked|disabled|enabled|invalid|valid)/g, "")), !0 ===
-                        n && (e = e.replace(/(\.)(yp(-|_)onscreen|yp(-|_)focus|yp(-|_)hover|yp(-|_)click)/g, "")), e.trim()
+                var escColonTok = "__LLIMPHI_ESC_COLON__";
+                var out = String(e || "").replace(/\\:/g, escColonTok);
+                return !0 === t && (out = out.replace(/\:(hover|focus|link|visited|active|checked|disabled|enabled|invalid|valid)/g, ""), out = out.replace(
+                        /\:yp-onscreen/g, ".yp_onscreen").replace(/\:yp-focus/g, ".yp_focus").replace(/\:yp-hover/g, ".yp_hover")
+                        .replace(/\:yp-click/g, ".yp_click")), !0 === a && (out = out.replace(
+                                /:(:)?(after|before|first-letter|first-line|selection)/g, "")), !0 === i && (out = out.replace(
+                                        /body\.yp-selector-(hover|focus|link|visited|active|checked|disabled|enabled|invalid|valid)\./g, "body."), out = out
+                                                .replace(/body\.yp-selector-(hover|focus|link|visited|active|checked|disabled|enabled|invalid|valid)$/g, "body"), out = out
+                                                        .replace(/(body)?\.yp-selector-(hover|focus|link|visited|active|checked|disabled|enabled|invalid|valid)/g, "")), !0 ===
+                                                        n && (out = out.replace(/(\.)(yp(-|_)onscreen|yp(-|_)focus|yp(-|_)hover|yp(-|_)click)/g, "")), out.split(escColonTok).join("\\:").trim()
         }
 
         function _i(e) {
@@ -5948,8 +6033,8 @@
                 return J(t) && (/(\.|\:)yp(-|_)onscreen/g.test(e) ? a = " (onscreen)" : /(\.|\:)yp(-|_)hover/g.test(e) ? a = " (hover)" :
                         /(\.|\:)yp(-|_)click/g.test(e) ? a = " (click)" : /(\.|\:)yp(-|_)focus/g.test(e) && (a = " (focus)"), -1 != e.indexOf(
                                 ".yp-selector-") && (a = " (" + e.match(
-                                /\.yp-selector-(hover|focus|link|visited|active|checked|disabled|enabled|invalid|valid)/g)[0].replace(
-                                /\.yp-selector-/, "").trim() + ")"), t = window.selectorComments[gi(xi(e, !0, !0, !0, !0))]), !J(t) && t + a
+                                        /\.yp-selector-(hover|focus|link|visited|active|checked|disabled|enabled|invalid|valid)/g)[0].replace(
+                                                /\.yp-selector-/, "").trim() + ")"), t = window.selectorComments[gi(xi(e, !0, !0, !0, !0))]), !J(t) && t + a
         }
 
         function Ci(e, t) {
@@ -5965,7 +6050,7 @@
                 var t = e.match(/\/\*(.*?)\*\/\n(.*?){/gi);
                 if (null == t) return !1;
                 for (var a = 0, n, s, o; a < t.length; a++)(n = t[a], o = n.split("*/")[0].replace(/\/\*/g, "").replace(/(\r\n|\n|\r|\t)/g, "").trim(),
-                                s = n.split("*/")[1].replace(/(\r\n|\n|\r|\t)/g, "").replace(/(\{|\})/g, "").trim(), !0 != /\@media/g.test(s)) &&
+                        s = n.split("*/")[1].replace(/(\r\n|\n|\r|\t)/g, "").replace(/(\{|\})/g, "").trim(), !0 != /\@media/g.test(s)) &&
                         null != s && null != s && Ci(s, o);
                 Di()
         }
@@ -5973,7 +6058,7 @@
         function Oi(e) {
                 return null == e || null == e || "" == e ? e : (e = e.replace(/(select|delete|create|drop|alter|insert|update|truncate)/g, "Unknown"),
                         e = e.replace(/(\r\n|\n|\r)/g, "").replace(/(\/\*|\*\/)/g, "").replace(/[^a-zA-Z0-9\_\-\?\s\=\/\.\,\@\&\+\!\(\)]/g, "")
-                        .trim(), 0 == e.length) ? "" : (e = e.match(/.{1,70}/i)[0], e)
+                                .trim(), 0 == e.length) ? "" : (e = e.match(/.{1,70}/i)[0], e)
         }
 
         function Di() {
@@ -5992,9 +6077,9 @@
                 var n = ki(e);
                 return !1 != n && (n = n.toLowerCase()), i.toLowerCase() != n && (/(\.|\:)yp(-|_)onscreen/g.test(e) ? a = " (onscreen)" :
                         /(\.|\:)yp(-|_)hover/g.test(e) ? a = " (hover)" : /(\.|\:)yp(-|_)click/g.test(e) ? a = " (click)" :
-                        /(\.|\:)yp(-|_)focus/g.test(e) && (a = " (focus)"), -1 != e.indexOf(".yp-selector-") && (a = " (" + e.match(
-                                /\.yp-selector-(hover|focus|link|visited|active|checked|disabled|enabled|invalid|valid)/g)[0].replace(
-                                /\.yp-selector-/, "").trim() + ")")), (i + a).trim()
+                                /(\.|\:)yp(-|_)focus/g.test(e) && (a = " (focus)"), -1 != e.indexOf(".yp-selector-") && (a = " (" + e.match(
+                                        /\.yp-selector-(hover|focus|link|visited|active|checked|disabled|enabled|invalid|valid)/g)[0].replace(
+                                                /\.yp-selector-/, "").trim() + ")")), (i + a).trim()
         }
 
         function Si(e, t) {
@@ -6006,9 +6091,9 @@
                         return "All Elements";
                 if (":root" == e) return "Root";
                 if (s = ua(e).length - 1, r = t.prop("tagName"), l = ua(e)[s].trim(), -1 != l.indexOf(".") && (l = "." + l.split(".")[1]), -1 != l
-                        .indexOf("#") && (l = "#" + l.split("#")[1]), -1 != l.indexOf(":") && (l = l.split(":")[0]), t.hasAttr("id") && (n = t.attr(
+                        .indexOf("#") && (l = "#" + l.split("#")[1]), -1 != l.indexOf(":") && (l = l.replace(/\\:/g, "__LLIMPHI_ESC_COLON__").split(":")[0].split("__LLIMPHI_ESC_COLON__").join(":")), t.hasAttr("id") && (n = t.attr(
                                 "id")), t.hasAttr("class") && (a = t.attr("class").toUpperCase()), d = "" == a ? o.trim(l.replace(/[^a-zA-Z0-9\s]/g,
-                                "")) : o.trim((a + " " + n).replace(/[^a-zA-Z0-9\s]/g, "")), "BODY" == r) return "Body";
+                                        "")) : o.trim((a + " " + n).replace(/[^a-zA-Z0-9\s]/g, "")), "BODY" == r) return "Body";
                 if (/(^|\s)WIDGET($|\s)/.test(d)) return "Widget";
                 if (/(^|\s)(MENU|MAIN-MENU|NAVIGATION|NAV)($|\s)/.test(d)) return "Menu";
                 if (/(^|\s)(FA|FA-(.*?))($|\s)/.test(a)) return "Font Icon";
@@ -6056,8 +6141,8 @@
                 }
                 if (i = Ti(l), !1 !== i && !0 == /(#|\.)/g.test(l)) return i;
                 if (-1 != ["h1", "h2", "h3", "h4", "h5", "h6", "p", "img", "a", "li", "ul", "header", "footer", "article", "code", "form", "label",
-                                "ol", "blockquote", "nav"
-                        ].indexOf(l) && !1 == /(#|\.)/g.test(l)) {
+                        "ol", "blockquote", "nav"
+                ].indexOf(l) && !1 == /(#|\.)/g.test(l)) {
                         if ("h1" == l || "h2" == l || "h3" == l || "h4" == l || "h5" == l || "h6" == l) return "Heading";
                         if ("p" == l) return "Paragraph";
                         if ("img" == l) return "Image";
@@ -6076,17 +6161,17 @@
                 }
                 return /(^|\s)(CONTAINER|WRAPPER)($|\s)/.test(d) ? "Wrapper" : "BR" == r ? "Line Break" : "HR" == r ? "Horizontal Rule" : "PRE" == r ?
                         "Preformatted" : "TABLE" == r ? "Table" : "TR" == r ? "Table Row" : "TD" == r ? "Table Data" : "BUTTON" == r ? "Button" :
-                        "CENTER" == r ? "Centred block" : "DL" == r ? "Definition list" : "DT" == r ? "Definition term" : "DD" == r ?
-                        "Definition description" : "TEXTAREA" == r ? "Text Area" : "TBODY" == r ? "Body Of Table" : "THEAD" == r ? "Head Of Table" :
-                        "TFOOT" == r ? "Foot Of Table" : "U" == r ? "Underline text tag" : "Q" == r ? "Quotation" : "CITE" == r ? "Citation Tag" :
-                        "TIME" == r ? "Time Tag" : "CAPTION" == r ? "Caption Of table" : "INPUT" == r ? "Input" : "SPAN" == r ? "Span Tag" : "B" == r ?
-                        "Bold Tag" : "EM" == r || "I" == r ? "Italic Tag" : "STRONG" == r ? "Strong Tag" : "SMALL" == r ? "Small Tag" : "DIV" == r ?
-                        "Division" : ("H1" == r || "H2" == r || "H3" == r || "H4" == r || "H5" == r || "H6" == r ? r = "Heading" : "P" == r ? r =
-                                "Paragraph" : "IMG" == r ? r = "Image" : "A" == r ? r = "Link" : "LI" == r ? r = "List Item" : "UL" == r ? r = "List" :
-                                "HEADER" == r ? r = "Header" : "FOOTER" == r ? r = "Footer" : "ARTICLE" == r ? r = "Article" : "CODE" == r ? r =
-                                "Code Tag" : "FORM" == r ? r = "Form Division" : "LABEL" == r ? r = "Label" : "OL" == r ? r = "List" : "BLOCKQUOTE" ==
-                                r ? r = "Block Quote" : "NAV" == r && (r = "Navigation"), "undefined" == typeof r || !1 === r ? "Unknown Element" : wi(r
-                                        .replace(/(_|-)/g, " ").toLowerCase()))
+                                "CENTER" == r ? "Centred block" : "DL" == r ? "Definition list" : "DT" == r ? "Definition term" : "DD" == r ?
+                                        "Definition description" : "TEXTAREA" == r ? "Text Area" : "TBODY" == r ? "Body Of Table" : "THEAD" == r ? "Head Of Table" :
+                                                "TFOOT" == r ? "Foot Of Table" : "U" == r ? "Underline text tag" : "Q" == r ? "Quotation" : "CITE" == r ? "Citation Tag" :
+                                                        "TIME" == r ? "Time Tag" : "CAPTION" == r ? "Caption Of table" : "INPUT" == r ? "Input" : "SPAN" == r ? "Span Tag" : "B" == r ?
+                                                                "Bold Tag" : "EM" == r || "I" == r ? "Italic Tag" : "STRONG" == r ? "Strong Tag" : "SMALL" == r ? "Small Tag" : "DIV" == r ?
+                                                                        "Division" : ("H1" == r || "H2" == r || "H3" == r || "H4" == r || "H5" == r || "H6" == r ? r = "Heading" : "P" == r ? r =
+                                                                                "Paragraph" : "IMG" == r ? r = "Image" : "A" == r ? r = "Link" : "LI" == r ? r = "List Item" : "UL" == r ? r = "List" :
+                                                                                        "HEADER" == r ? r = "Header" : "FOOTER" == r ? r = "Footer" : "ARTICLE" == r ? r = "Article" : "CODE" == r ? r =
+                                                                                                "Code Tag" : "FORM" == r ? r = "Form Division" : "LABEL" == r ? r = "Label" : "OL" == r ? r = "List" : "BLOCKQUOTE" ==
+                                                                                                        r ? r = "Block Quote" : "NAV" == r && (r = "Navigation"), "undefined" == typeof r || !1 === r ? "Unknown Element" : wi(r
+                                                                                                                .replace(/(_|-)/g, " ").toLowerCase()))
         }
 
         function Ti(e) {
@@ -6118,15 +6203,15 @@
                         .append(i), n = !0);
                 var s = o(".ed-pnl").offset();
                 tn.hasClass("wyp-cln-lo-panel-only") && (s.top = 14), window.ypData["wyp-fix-pan"] && (s.top = 14), i.css("left", s.left - i
-                .outerWidth() - 30), i.css("top", s.top), n && i.css("opacity", "1"), setTimeout(function() {
-                        i.css("opacity", "0"), setTimeout(function() {
-                                i.remove()
-                        }, 350)
-                }, 6e3)
+                        .outerWidth() - 30), i.css("top", s.top), n && i.css("opacity", "1"), setTimeout(function () {
+                                i.css("opacity", "0"), setTimeout(function () {
+                                        i.remove()
+                                }, 350)
+                        }, 6e3)
         }
 
         function Bi(e) {
-                0 < o("#" + e).length && (o("#" + e).css("opacity", "0"), setTimeout(function() {
+                0 < o("#" + e).length && (o("#" + e).css("opacity", "0"), setTimeout(function () {
                         o("#" + e).remove()
                 }, 350))
         }
@@ -6136,9 +6221,9 @@
                 tn.addClass("wyp-history-delay"), o(".wyp-save-btn").text(qi.save).removeClass("wyp-disabled").addClass("waiting-for-save");
                 var e = window.editedByReview,
                         t = 370;
-                window.wyp_insert_data_delay = setTimeout(function() {
+                window.wyp_insert_data_delay = setTimeout(function () {
                         var t = E();
-                        Gi.find(".wyp-data-only-updated").each(function() {
+                        Gi.find(".wyp-data-only-updated").each(function () {
                                 var e = o(this),
                                         t;
                                 t = e.attr("data-source-mode"), y(t);
@@ -6146,16 +6231,16 @@
                                 n.setValue(a), e.removeClass("wyp-data-only-updated")
                         }), y(t), window.ypData["vsl-css-vi-active"] && !1 == e && (Yt(), Zt()), sa(), tn.removeClass(
                                 "wyp-history-delay"), window.ypData["wyp-css-ed-act"] && _e(), n.getSession().removeMarker(
-                                window.typeHereMarker), yt("all");
+                                        window.typeHereMarker), yt("all");
                         if (typeof window.__llimphiSchedulePersist === "function") {
                                 window.__llimphiSchedulePersist();
                         }
-                }, t), setTimeout(function() {
+                }, t), setTimeout(function () {
                         $()
                 }, t + 20), A() && he(!0), 0 == o(".wyp-type-menu-link.done").length && (o(".wyp-type-menu-link").addClass("focus").addClass(
-                        "done"), setTimeout(function() {
-                        o(".wyp-type-menu-link").removeClass("focus")
-                }, 600))
+                        "done"), setTimeout(function () {
+                                o(".wyp-type-menu-link").removeClass("focus")
+                        }, 600))
         }
 
         function Zi() {
@@ -6165,7 +6250,7 @@
                         .indexOf("@media")) {
                         var i = e.replace(/(\r\n|\n|\r)/g, "").replace(/(\/\*)(.*?)\*\/(\s+)?/g, "").replace(/@media[^\{]+{(\s?)+}/g, "").match(
                                 /@media(.*?){/g);
-                        i = hi(i), o.each(i, function(e, t) {
+                        i = hi(i), o.each(i, function (e, t) {
                                 t = za(t, !1), qe(t)
                         })
                 }
@@ -6181,12 +6266,12 @@
         function Pi(e) {
                 return "undefined" == typeof e ? "" : -1 == e.indexOf("rgba") ? (e = e.match(
                         /^rgba?[\s+]?\([\s+]?(\d+)[\s+]?,[\s+]?(\d+)[\s+]?,[\s+]?(\d+)[\s+]?/i), e && 4 === e.length ? "#" + ("0" +
-                        parseInt(e[1], 10).toString(16)).slice(-2) + ("0" + parseInt(e[2], 10).toString(16)).slice(-2) + ("0" +
-                        parseInt(e[3], 10).toString(16)).slice(-2) : "") : e.replace(/\s+/g, "")
+                                parseInt(e[1], 10).toString(16)).slice(-2) + ("0" + parseInt(e[2], 10).toString(16)).slice(-2) + ("0" +
+                                        parseInt(e[3], 10).toString(16)).slice(-2) : "") : e.replace(/\s+/g, "")
         }
 
         function Ri(e) {
-                e = e.replace(/^#?([a-f\d])([a-f\d])([a-f\d])$/i, function(e, t, a, i) {
+                e = e.replace(/^#?([a-f\d])([a-f\d])([a-f\d])$/i, function (e, t, a, i) {
                         return t + t + a + a + i + i
                 });
                 var t = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(e);
@@ -6222,7 +6307,7 @@
                                 "HTML" == Gi.find(s).prop("tagName") && (n = s)), "" != n && (e = ua(e)[1])
                 }
                 if (e = e.replace(/\bbody\./g, "body." + t + "."), e = e.replace(" body ", " body." + t + " "), -1 != e.indexOf("body." + t))
-                return "" != n && (e = n + " " + e), e;
+                        return "" != n && (e = n + " " + e), e;
                 if (void 0 !== Ji.attr("class") && null !== Ji.attr("class")) {
                         var r = Gi.find(a);
                         if (0 < r.length && "BODY" == r.prop("tagName"))
@@ -6235,7 +6320,7 @@
                 return (e = e.replace("#" + p + " ", "#" + p + "." + t + " "), -1 != e.indexOf("." + t + " ")) ? ("" != n && (e = n + " " + e), e) : (
                         e = "YPIREFIX" + e, e = e.replace(/YPIREFIXbody /g, "body." + t + " "), e = e.replace("YPIREFIX", ""), -1 != e.indexOf(
                                 "body." + t + " ")) ? ("" != n && (e = n + " " + e), e) : ((-1 == e.indexOf(" body ") || -1 == e.indexOf(
-                        " body.")) && (e = "body." + t + " " + e), "" != n && (e = n + " " + e), e)
+                                        " body.")) && (e = "body." + t + " " + e), "" != n && (e = n + " " + e), e)
         }
 
         var stockThumbCache = new Map();
@@ -6248,15 +6333,15 @@
                         var job = stockThumbQueue.shift();
                         if (!job || !job.img || !document.contains(job.img)) continue;
                         stockThumbActive++;
-                        (function(currentJob) {
+                        (function (currentJob) {
                                 fetchThumbViaBridge(currentJob.url)
-                                        .then(function(dataUrl) {
+                                        .then(function (dataUrl) {
                                                 if (dataUrl && currentJob.img && document.contains(currentJob.img)) {
                                                         currentJob.img.src = dataUrl;
                                                 }
                                         })
-                                        .catch(function() {})
-                                        .finally(function() {
+                                        .catch(function () { })
+                                        .finally(function () {
                                                 stockThumbActive = Math.max(0, stockThumbActive - 1);
                                                 drainStockThumbQueue();
                                         });
@@ -6272,7 +6357,7 @@
                         return Promise.resolve(null);
                 }
                 var req = window.__llimphiBridge.fetchImageData(url)
-                        .then(function(dataUrl) {
+                        .then(function (dataUrl) {
                                 if (dataUrl) {
                                         if (stockThumbCache.size > 60) {
                                                 var firstKey = stockThumbCache.keys().next().value;
@@ -6282,10 +6367,10 @@
                                 }
                                 return dataUrl || null;
                         })
-                        .catch(function() {
+                        .catch(function () {
                                 return null;
                         })
-                        .finally(function() {
+                        .finally(function () {
                                 stockThumbPending.delete(url);
                         });
                 stockThumbPending.set(url, req);
@@ -6343,7 +6428,7 @@
                         ? window.__llimphiBridge.fetchUnsplash(t || "", pageNum, provider)
                         : Promise.reject(new Error("Bridge no disponible"));
 
-                fetchPromise.then(function(payload) {
+                fetchPromise.then(function (payload) {
                         if (requestToken !== window.stockRequestToken) return;
                         var items = payload;
                         var listEl = o(".wyp-unsplash-list");
@@ -6359,7 +6444,7 @@
                         }
                         window.stockHasMore = i.length >= 12;
                         if (Array.isArray(i)) {
-                                o.each(i, function(_idx, item) {
+                                o.each(i, function (_idx, item) {
                                         var urls = (item && item.urls) || {};
                                         var thumbUrl = urls.thumb || urls.small || urls.regular || "";
                                         var smallUrl = urls.small || thumbUrl;
@@ -6375,10 +6460,10 @@
                                         var img = o("<img class='wyp-stock-thumb' loading='lazy' decoding='async' alt='' />")
                                                 .attr("alt", (item && item.title) || "Foto");
                                         var imgNode = img.get(0);
-                                        imgNode.addEventListener("load", function() {
+                                        imgNode.addEventListener("load", function () {
                                                 imgNode.classList.add("is-loaded");
                                         });
-                                        imgNode.addEventListener("error", function() {
+                                        imgNode.addEventListener("error", function () {
                                                 if (!imgNode.dataset.fallbackTried && smallUrl && smallUrl !== thumbUrl && imgNode.src === thumbUrl) {
                                                         imgNode.dataset.fallbackTried = "1";
                                                         imgNode.src = smallUrl;
@@ -6402,7 +6487,7 @@
                         }
                         window.getJsonNow = !1;
                         Fi();
-                }).catch(function(err) {
+                }).catch(function (err) {
                         if (requestToken !== window.stockRequestToken) return;
                         window.getJsonNow = !1;
                         window.stockHasMore = !1;
@@ -6417,7 +6502,7 @@
         }
 
         function Fi() {
-                o(".wyp-unsplash-list > span img.wyp-stock-thumb").each(function() {
+                o(".wyp-unsplash-list > span img.wyp-stock-thumb").each(function () {
                         if (this.complete && this.naturalWidth > 0) {
                                 this.classList.add("is-loaded");
                         }
@@ -6449,22 +6534,22 @@
                 return t
         }
         if (window.ypData = {
-                        "data-clickable-select": void 0,
-                        is_content_selected: !1,
-                        is_responsive_mod: !1,
-                        is_dragging: !1,
-                        is_resizing: !1,
-                        is_visual_editing: !1,
-                        is_animate_creator: !1,
-                        is_animation_manager: !1,
-                        "wyp-need-to-process": !1,
-                        "wyp-processing-now": !1,
-                        "wyp-met-dis": !0,
-                        inspector: "default",
-                        editor_context_menu_open: !1,
-                        demo_mode: !1,
-                        "wyp-control-key-down": !1
-                }, window.bMode) {
+                "data-clickable-select": void 0,
+                is_content_selected: !1,
+                is_responsive_mod: !1,
+                is_dragging: !1,
+                is_resizing: !1,
+                is_visual_editing: !1,
+                is_animate_creator: !1,
+                is_animation_manager: !1,
+                "wyp-need-to-process": !1,
+                "wyp-processing-now": !1,
+                "wyp-met-dis": !0,
+                inspector: "default",
+                editor_context_menu_open: !1,
+                demo_mode: !1,
+                "wyp-control-key-down": !1
+        }, window.bMode) {
                 var savedPrefs = window.__llimphiBridge ? window.__llimphiBridge.getConfig().prefs : {};
                 function parseBoolPref(val, fallback) {
                         if (val === void 0 || val === null) return fallback;
@@ -6488,21 +6573,21 @@
         var qi = {};
         qi.back_to_menu = "Volver al menú", qi.close_editor = "Cerrar Editor", qi.saving = window.bMode ? "Exportar" : "Guardando", qi.save = window.bMode ?
                 "Exportar" : "Guardar", qi.saved = window.bMode ? "Exportar" : "Guardado", qi.unknown = "Desconocido", qi.no_el_selected = "Ningún elemento seleccionado", qi
-                .live_preview_alert = "Esta herramienta está desactivada en modo demo.", qi.live_preview_text =
+                        .live_preview_alert = "Esta herramienta está desactivada en modo demo.", qi.live_preview_text =
                 "Puedes usar todas las herramientas en la versión completa.", qi.save_alert = "El guardado está desactivado en modo demo.", qi
-                .list_notice = "El elemento seleccionado no es un ítem de lista; selecciona un elemento de lista para editarlo.", qi.list_notice1 =
+                        .list_notice = "El elemento seleccionado no es un ítem de lista; selecciona un elemento de lista para editarlo.", qi.list_notice1 =
                 "Desactiva la imagen de lista para usar esta propiedad.", qi.display_notice =
                 "Esta propiedad puede no aplicarse; cambia Display a 'block' o 'inline-block' en la sección Extra.", qi.absolute_notice =
                 "El valor absoluto puede afectar la vista móvil; úsalo preferentemente en pantallas grandes con el modo responsivo.", qi.fixed_notice =
                 "El valor fijo puede afectar la vista móvil; úsalo preferentemente en pantallas grandes con el modo responsivo.", qi.negative_margin_notice =
                 "Un margen negativo puede alterar el diseño del sitio.", qi.high_position_notice =
                 "Un valor de posición elevado puede afectar la vista móvil; aplícalo solo en pantallas grandes usando el modo responsivo.", qi
-                .bg_img_notice_two = "Establece una imagen de fondo para usar esta propiedad.", qi.bg_img_notice_tree =
+                        .bg_img_notice_two = "Establece una imagen de fondo para usar esta propiedad.", qi.bg_img_notice_tree =
                 "Establece un color o imagen de fondo para usar esta propiedad.", qi.sure = "¿Seguro que quieres salir sin exportar tus cambios?", qi
-                .height_notice =
+                        .height_notice =
                 "La altura fija puede causar conflictos con contenido dinámico. Usa Altura Mín. o Altura Máx. en su lugar.", qi.cantUndo =
                 "No puedes deshacer mientras creas una animación. Usa el icono de restablecer.", qi
-                .cantUndoAnimManager = "No puedes deshacer con el gestor de animaciones activo.", qi.cantEditor =
+                        .cantUndoAnimManager = "No puedes deshacer con el gestor de animaciones activo.", qi.cantEditor =
                 "No puedes usar el editor CSS mientras creas una animación.", qi.allScenesEmpty =
                 "Agrega propiedades a las escenas para reproducir la animación.", qi.scene = "Escena", qi.closeAnim =
                 "¿Seguro que quieres cerrar el generador de animaciones sin guardar?", qi.notice = "Aviso", qi.warning = "Advertencia", qi.empty = "vacío",
@@ -6510,37 +6595,37 @@
                 "Eliminar animación", qi.welcome_pro = "Llimphi", qi.license_activated =
                 "Editor visual CSS activo.",
                 qi.general = "General", qi.paragraph = "Párrafo", qi.heading_level = "Nivel de encabezado", qi.element_id = "ID del elemento", qi.tag = "Etiqueta", qi
-                .affected_els = "Elementos seleccionados", qi.pseudo_class = "Estados&hellip;", qi.conditions = "Condiciones&hellip;", qi.all_devices =
+                        .affected_els = "Elementos seleccionados", qi.pseudo_class = "Estados&hellip;", qi.conditions = "Condiciones&hellip;", qi.all_devices =
                 "Todos los dispositivos", qi.delay = "Retraso", qi.duration = "Duración", qi.delete_t = "Eliminar", qi.reset = "Restablecer", qi.add_new_anim =
                 "Nueva animación", qi.sorry = "Aviso", qi.all_scenes_empty = "Todas las escenas están vacías.", qi.animation_name = "Guardar animación", qi
-                .save_animation = "Guardar", qi.set_animation_name = "Asigna un nombre a la animación.", qi.scene_properties = "Propiedades de escena", qi
-                .no_property_yet = "Sin propiedades todavía.", qi.save_error = "Ocurrió un error al guardar.", qi.save_error_msg =
+                        .save_animation = "Guardar", qi.set_animation_name = "Asigna un nombre a la animación.", qi.scene_properties = "Propiedades de escena", qi
+                                .no_property_yet = "Sin propiedades todavía.", qi.save_error = "Ocurrió un error al guardar.", qi.save_error_msg =
                 "No se pudo completar la operación. Inténtalo nuevamente.", qi.save_error_nonce_msg =
                 "La verificación falló. Copia tu CSS desde el editor e inténtalo de nuevo.", qi.save_error_authorized_msg =
                 "No tienes permisos para guardar en este entorno.", qi.save_error_json_msg =
                 "No se pudieron guardar los comentarios CSS.", qi
-                .define_breakpoints = "puntos de quiebre", qi.breakpoint_size = "{$1}px y pantallas {$2}", qi.css_parse_error = "Error de sintaxis CSS", qi
-                .css_parse_error_text =
+                        .define_breakpoints = "puntos de quiebre", qi.breakpoint_size = "{$1}px y pantallas {$2}", qi.css_parse_error = "Error de sintaxis CSS", qi
+                                .css_parse_error_text =
                 "Los cambios realizados en el editor CSS contienen un error. Deshaz con CTRL/CMD + Z o corrige la línea indicada.", qi
-                .delete_media_query = "¿Deseas restablecer la media query {$1}?", qi.delete_media_query_msg =
+                        .delete_media_query = "¿Deseas restablecer la media query {$1}?", qi.delete_media_query_msg =
                 "Esta acción restablecerá la media query en los estilos actuales.", qi.active_breakpoint = "Punto de quiebre activo", qi
-                .review_breakpoint = "Revisar punto de quiebre", qi.show_in_editor = "Mostrar en Editor CSS", qi.parent_elements = "Elementos padre&hellip;", qi
-                .children_elements = "Elementos hijo&hellip;", qi.select_only_this = "Seleccionar solo este", qi.write_css = "Escribir CSS", qi.edit_selector =
+                        .review_breakpoint = "Revisar punto de quiebre", qi.show_in_editor = "Mostrar en Editor CSS", qi.parent_elements = "Elementos padre&hellip;", qi
+                                .children_elements = "Elementos hijo&hellip;", qi.select_only_this = "Seleccionar solo este", qi.write_css = "Escribir CSS", qi.edit_selector =
                 "Editar selector <span style='opacity: 0.6;margin-left: 4px;'>(F)</span>", qi.review_styles = "Revisar estilos", qi.reset_styles =
                 "Restablecer estilos&hellip;", qi.single = "Página&hellip;", qi.the_element = "Elemento", qi.child_elements = "Elementos hijo", qi.template =
                 "Plantilla&hellip;", qi.global_t = "Sitio&hellip;", qi.leave = "Salir", qi.above_t = "más grandes", qi.below_t = "más pequeñas", qi
-                .toggle_media_query_condition = "Cambiar condición de media query a {$1}", qi.customize_type_not_available =
+                        .toggle_media_query_condition = "Cambiar condición de media query a {$1}", qi.customize_type_not_available =
                 "Este modo no está disponible en la página actual.", qi.cursor_warning =
                 "Este cambio no se refleja en el modo cursor.", qi.reset_type_msg =
                 "¿Seguro que deseas restablecer todos los estilos en {$1}?", qi.reset_btn = "¡Sí, restablecer!", qi.manager_msg1 =
                 "No hay estilos que coincidan con el elemento seleccionado.", qi.manager_msg2 = "Selecciona un elemento para revisar sus estilos.", qi
-                .manager_msg3 = "Los estilos de página están vacíos.", qi.manager_msg4 = "Los estilos de plantilla están vacíos.", qi.manager_msg5 =
+                        .manager_msg3 = "Los estilos de página están vacíos.", qi.manager_msg4 = "Los estilos de plantilla están vacíos.", qi.manager_msg5 =
                 "Aún no hay estilos guardados.", qi.manager_msg6 = "No hay estilos en esta media query.", qi.manager_msg7 =
                 "No hay estilos que coincidan con tu búsqueda.", qi.manager_msg8 = "No se encontraron estilos. Vuelve a revisar después de hacer algunas ediciones.", qi
-                .manager_msg9 = "Todos los estilos de la página actual se listan abajo.", qi.manager_msg10 =
+                        .manager_msg9 = "Todos los estilos de la página actual se listan abajo.", qi.manager_msg10 =
                 "Los estilos que coinciden con el elemento seleccionado se listan abajo.", qi.manager_msg11 = "Estilos de página listados abajo.", qi
-                .manager_msg12 = "Estilos de plantilla listados abajo.", qi.manager_msg13 = "Estilos del sitio listados abajo.", qi
-                .manager_msg14 = "Todos los estilos en esta media query se listan abajo.", qi.manager_msg15 =
+                        .manager_msg12 = "Estilos de plantilla listados abajo.", qi.manager_msg13 = "Estilos del sitio listados abajo.", qi
+                                .manager_msg14 = "Todos los estilos en esta media query se listan abajo.", qi.manager_msg15 =
                 "No se encontraron estilos. Vuelve a revisar después de hacer algunas ediciones.", qi.manager_msg16 =
                 "Todos los estilos que coinciden con tu búsqueda se listan abajo.", qi.selector_no_match =
                 "El selector no coincide con ningún elemento en esta página.", qi.all_msg = "Todos los tamaños de pantalla", qi.not_wp_link =
@@ -6549,7 +6634,7 @@
                 qi.link_not_valid =
                 "Este enlace no es editable desde el editor.",
                 qi.page_loading = "Cargando Editor", qi.page_information_cant_be_retrieved = "No se pudo obtener la información de la página.", qi
-                .page_information_cant_be_retrieved_msg = "Cierra el editor y abre manualmente la página de destino con Llimphi.", qi.contrast_ac =
+                        .page_information_cant_be_retrieved_msg = "Cierra el editor y abre manualmente la página de destino con Llimphi.", qi.contrast_ac =
                 "Los colores de fondo y texto deben cumplir los estándares de contraste WCAG para mantener legibilidad.", qi.line_spacing_ac =
                 "El interlineado debe estar entre 1 y 2 dependiendo del tamaño de fuente.", qi.font_size_ac =
                 "El tamaño de fuente debe ser de al menos 12px para facilitar la lectura.", window.plugin_classes_list =
@@ -6561,17 +6646,17 @@
                 "link|style|script|noscript|meta|title|br|param|option|head|circle|rect|polygon|defs|linearGradient|stop|ellipse|text|line|polyline|path|g|tspan",
                 o(".fixed_right_panel_checkbox input").prop("checked", window.ypOption.fixed_right_panel), o(".fixed_left_bar_checkbox input").prop(
                         "checked", window.ypOption.fixed_left_bar), o(".show_css_selector_checkbox input").prop("checked", window.ypOption.show_css_selector), o(
-                        ".smart_responsive_technology_checkbox input").prop("checked", window.ypOption.smart_responsive_technology), o(
-                        ".smart_important_tag_checkbox input").prop("checked", window.ypOption.smart_important_tag), o(
-                        ".append_auto_comments_checkbox input").prop("checked", window.ypOption.append_auto_comments), window.define = window.define ||
-                ace.define, (function() {
-                        var cfg = window.__llimphiBridge ? window.__llimphiBridge.getConfig() : null;
-                        if (cfg && cfg.editorUrl) {
-                                ace.config.set("basePath", cfg.editorUrl + "js/ace");
-                        } else if (!0 !== window.bMode && typeof aceEditorBase !== "undefined") {
-                                ace.config.set("basePath", aceEditorBase);
-                        }
-                })();
+                                ".smart_responsive_technology_checkbox input").prop("checked", window.ypOption.smart_responsive_technology), o(
+                                        ".smart_important_tag_checkbox input").prop("checked", window.ypOption.smart_important_tag), o(
+                                                ".append_auto_comments_checkbox input").prop("checked", window.ypOption.append_auto_comments), window.define = window.define ||
+                                                ace.define, (function () {
+                                                        var cfg = window.__llimphiBridge ? window.__llimphiBridge.getConfig() : null;
+                                                        if (cfg && cfg.editorUrl) {
+                                                                ace.config.set("basePath", cfg.editorUrl + "js/ace");
+                                                        } else if (!0 !== window.bMode && typeof aceEditorBase !== "undefined") {
+                                                                ace.config.set("basePath", aceEditorBase);
+                                                        }
+                                                })();
         var n = ace.edit("cssData");
         n.setTheme("ace/theme/twilight"), n.$blockScrolling = 1 / 0, n.setShowPrintMargin(!1), n.setOptions({
                 enableMultiselect: !0,
@@ -6612,7 +6697,7 @@
                 tn = o(document.body),
                 an = document.getElementById("iframe"),
                 nn = an.contentWindow;
-        an = an.contentWindow.document || an.contentDocument, Gi.find("#wyp-animate-data").after(
+        an = an.contentWindow.document || an.contentDocument, attachCspStyleObserver(an), attachCspStyleObserver(document), Gi.find("#wyp-animate-data").after(
                 "<div id='llimphi-canvas'></div><div id='llimphi-focus-canvas'></div><div id='llimphi-other-canvas'></div><div id='llimphi-extra-canvas'></div>"
                 );
         var sn = [];
@@ -6815,7 +6900,7 @@
                         "px) !important;}body.wyp-animate-manager-active.wyp-res-mod #iframe, body.wyp-animate-manager-active.wyp-res-mod .responsive-right-handle,body.wyp-animate-manager-active.wyp-res-mod .responsive-left-handle{height:-webkit-calc(100% - " +
                         parseInt(ln + 24) + "px) !important;height:calc(100% - " + parseInt(ln + 24) + "px) !important;}.wyp-animate-manager{height:" +
                         ln + "px !important;}</style>"), ln = I("navigationWidth", 230), tn.append(
-                        "<style id='navigation-personalized-view'>#layer-tree{width:" + parseFloat(ln) + "px !important;}</style>"), o(
+                        "<style id='navigation-personalized-view'>#layer-tree{width:" + parseFloat(ln) + "px !important;}</style>"), syncCspDocStyles(document), o(
                         ".wyp-css-editor-detach").on("click", function() {
                         window.ypData["wyp-css-ed-drgable"] || (o(".wyp-navigation-btn.active").trigger("click"), o(".info-btn.active").trigger(
                                 "click")), tn.toggleClass("wyp-css-ed-drgable"), window.ypData["wyp-css-ed-drgable"] = !window.ypData[
@@ -9021,6 +9106,7 @@
         }).on("keydown keyup", function() {
                 o(this).parent().find(".co-sw-co").css("backgroundColor", o(this).val())
         }).on("change", function() {
+                if (!C() && !_()) return !1;
                 var e, t, a, i;
                 e = o(this), t = e.parent().parent().parent(), a = t.attr("data-css"), i = e.val(), i = i.replace(/##/g, "#"), e.val(i),
                         /^([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/g.test(i) && -1 == i.indexOf("#") ? i = "#" + i : !1 ==
@@ -9811,6 +9897,7 @@
                         } else {
                                 Ji.append("<style id='wyp-drag-style'>" + dragCss + "</style>");
                         }
+                        syncCspDocStyles(an);
                         var L = Ji.find(".wyp-y-distance-border");
                         var B = Ji.find(".wyp-x-distance-border");
                         L.css("display", "none").removeClass("wyp-guide-center");
@@ -10218,7 +10305,7 @@
                                         " : " + t + "px !important; }", i += "body.wyp-con-slcd .wyp-selected," + window
                                         .currentLiveSelector + "{ " + a + " : " + t + "px !important; }", 0 == Gi.find(
                                                 "#wyp-visual-edit-css").length ? Ji.append("<style id='wyp-visual-edit-css'>" + i +
-                                                "</style>") : Gi.find("#wyp-visual-edit-css").text(i), sn.active.find(
+                                                "</style>") : Gi.find("#wyp-visual-edit-css").text(i), syncCspDocStyles(an), sn.active.find(
                                                 ".wyp-selected-boxed-" + window.visualEditType + "-" + window.visualEditPosition + "")
                                         .text(t + "px")
                         }

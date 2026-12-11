@@ -6,6 +6,7 @@ const EDITOR_STYLESHEETS = [
 ];
 
 const EDITOR_SCRIPTS = [
+  "editor/js/host-env-guard.js",
   "editor/js/ace/editor.js",
   "editor/js/interface.js",
   "editor/js/ace/ace.js",
