@@ -6238,53 +6238,197 @@
                         " body.")) && (e = "body." + t + " " + e), "" != n && (e = n + " " + e), e)
         }
 
+        var stockThumbCache = new Map();
+        var stockThumbPending = new Map();
+        var stockThumbQueue = [];
+        var stockThumbActive = 0;
+
+        function drainStockThumbQueue() {
+                while (stockThumbActive < 4 && stockThumbQueue.length > 0) {
+                        var job = stockThumbQueue.shift();
+                        if (!job || !job.img || !document.contains(job.img)) continue;
+                        stockThumbActive++;
+                        (function(currentJob) {
+                                fetchThumbViaBridge(currentJob.url)
+                                        .then(function(dataUrl) {
+                                                if (dataUrl && currentJob.img && document.contains(currentJob.img)) {
+                                                        currentJob.img.src = dataUrl;
+                                                }
+                                        })
+                                        .catch(function() {})
+                                        .finally(function() {
+                                                stockThumbActive = Math.max(0, stockThumbActive - 1);
+                                                drainStockThumbQueue();
+                                        });
+                        })(job);
+                }
+        }
+
+        function fetchThumbViaBridge(url) {
+                if (!url) return Promise.resolve(null);
+                if (stockThumbCache.has(url)) return Promise.resolve(stockThumbCache.get(url));
+                if (stockThumbPending.has(url)) return stockThumbPending.get(url);
+                if (!window.__llimphiBridge || !window.__llimphiBridge.fetchImageData) {
+                        return Promise.resolve(null);
+                }
+                var req = window.__llimphiBridge.fetchImageData(url)
+                        .then(function(dataUrl) {
+                                if (dataUrl) {
+                                        if (stockThumbCache.size > 60) {
+                                                var firstKey = stockThumbCache.keys().next().value;
+                                                if (firstKey) stockThumbCache.delete(firstKey);
+                                        }
+                                        stockThumbCache.set(url, dataUrl);
+                                }
+                                return dataUrl || null;
+                        })
+                        .catch(function() {
+                                return null;
+                        })
+                        .finally(function() {
+                                stockThumbPending.delete(url);
+                        });
+                stockThumbPending.set(url, req);
+                return req;
+        }
+
+        function getActiveStockProvider() {
+                var sel = o("#llimphi-stock-provider");
+                if (sel.length && sel.val()) return sel.val();
+                if (window.__llimphiBridge && window.__llimphiBridge.getConfig) {
+                        var cfg = window.__llimphiBridge.getConfig();
+                        var saved = window.__llimphiBridge.getPref("stock_provider", "");
+                        if (saved) return saved;
+                        if (cfg && cfg.hasCustomUnsplashKey) return "unsplash";
+                }
+                return "openverse";
+        }
+
+        function updateStockProviderUi(provider) {
+                var keyRow = o(".llimphi-unsplash-key-row");
+                var attrLink = o("#llimphi-stock-attribution");
+                var searchInput = o("#unsplash-search");
+                if (keyRow.length) {
+                        if ("unsplash" === provider) keyRow.removeAttr("hidden");
+                        else keyRow.attr("hidden", "hidden");
+                }
+                if (attrLink.length) {
+                        var meta = {
+                                openverse: { text: "Openverse", href: "https://openverse.org" },
+                                wikimedia: { text: "Wikimedia Commons", href: "https://commons.wikimedia.org" },
+                                picsum: { text: "Lorem Picsum", href: "https://picsum.photos" },
+                                unsplash: { text: "Unsplash", href: "https://unsplash.com" }
+                        }[provider] || { text: "Openverse", href: "https://openverse.org" };
+                        attrLink.text(meta.text).attr("href", meta.href);
+                }
+                if (searchInput.length) {
+                        searchInput.attr(
+                                "placeholder",
+                                "picsum" === provider
+                                        ? "Buscar (cambia a Openverse automáticamente)"
+                                        : "Buscar una imagen (ej: paisaje, café, ciudad)"
+                        );
+                }
+        }
+
         function Wi(e) {
                 var t, i;
+                var provider = getActiveStockProvider();
+                var pageNum = Number(e) > 0 ? Math.floor(Number(e)) : 1;
                 t = o("#unsplash-search").val(), "" == t.trim() && (t = null);
                 window.getJsonNow = !0;
+                window.stockNextPage = pageNum + 1;
+                var requestToken = (window.stockRequestToken = (window.stockRequestToken || 0) + 1);
                 var fetchPromise = window.__llimphiBridge
-                        ? window.__llimphiBridge.fetchUnsplash(t || "", e || 1)
+                        ? window.__llimphiBridge.fetchUnsplash(t || "", pageNum, provider)
                         : Promise.reject(new Error("Bridge no disponible"));
 
                 fetchPromise.then(function(payload) {
+                        if (requestToken !== window.stockRequestToken) return;
                         var items = payload;
-                        if (0 == payload.total) {
-                                o(".wyp-unsplash-list").addClass("no-result");
+                        var listEl = o(".wyp-unsplash-list");
+                        listEl.find(".llimphi-stock-error-msg").remove();
+                        i = Array.isArray(items) ? items : (items && Array.isArray(items.results) ? items.results : []);
+                        if (0 === i.length && 1 === pageNum) {
+                                listEl.addClass("no-result");
                         } else {
-                                o(".wyp-unsplash-list").removeClass("no-result");
+                                listEl.removeClass("no-result");
                         }
-                        i = null == t ? items : items.results;
+                        if (payload && payload.provider) {
+                                updateStockProviderUi(provider);
+                        }
+                        window.stockHasMore = i.length >= 12;
                         if (Array.isArray(i)) {
                                 o.each(i, function(_idx, item) {
+                                        var urls = (item && item.urls) || {};
+                                        var thumbUrl = urls.thumb || urls.small || urls.regular || "";
+                                        var smallUrl = urls.small || thumbUrl;
+                                        var regularUrl = urls.regular || smallUrl || thumbUrl;
+                                        if (!thumbUrl && !regularUrl) return;
                                         var span = o("<span></span>")
-                                                .css("background-color", item.color || "#e5e5e5")
-                                                .attr("data-id", item.id || "")
-                                                .attr("data-regular", item.urls && item.urls.regular ? item.urls.regular : "")
-                                                .attr("data-small", item.urls && item.urls.small ? item.urls.small : "")
-                                                .attr("data-thumb", item.urls && item.urls.thumb ? item.urls.thumb : "");
+                                                .css("background-color", (item && item.color) || "#e9edf2")
+                                                .attr("title", (item && item.title) || "Imagen de stock")
+                                                .attr("data-id", (item && item.id) || "")
+                                                .attr("data-regular", regularUrl)
+                                                .attr("data-small", smallUrl)
+                                                .attr("data-thumb", thumbUrl);
+                                        var img = o("<img class='wyp-stock-thumb' loading='lazy' decoding='async' alt='' />")
+                                                .attr("alt", (item && item.title) || "Foto");
+                                        var imgNode = img.get(0);
+                                        imgNode.addEventListener("load", function() {
+                                                imgNode.classList.add("is-loaded");
+                                        });
+                                        imgNode.addEventListener("error", function() {
+                                                if (!imgNode.dataset.fallbackTried && smallUrl && smallUrl !== thumbUrl && imgNode.src === thumbUrl) {
+                                                        imgNode.dataset.fallbackTried = "1";
+                                                        imgNode.src = smallUrl;
+                                                        return;
+                                                }
+                                                if (!imgNode.dataset.bridgeTried) {
+                                                        imgNode.dataset.bridgeTried = "1";
+                                                        if (stockThumbCache.has(thumbUrl)) {
+                                                                imgNode.src = stockThumbCache.get(thumbUrl);
+                                                                return;
+                                                        }
+                                                        stockThumbQueue.push({ img: imgNode, url: thumbUrl });
+                                                        drainStockThumbQueue();
+                                                }
+                                        });
                                         var icon = o("<i></i>").text("Usar");
-                                        span.append(icon);
-                                        o(".wyp-unsplash-list").append(span);
+                                        span.append(img).append(icon);
+                                        listEl.append(span);
+                                        imgNode.src = stockThumbCache.get(thumbUrl) || thumbUrl;
                                 });
                         }
                         window.getJsonNow = !1;
                         Fi();
-                }).catch(function() {
+                }).catch(function(err) {
+                        if (requestToken !== window.stockRequestToken) return;
                         window.getJsonNow = !1;
-                        Li("Error de Carga", "No se pudo cargar la librería de imágenes. (API de Unsplash)", "jsonError");
+                        window.stockHasMore = !1;
+                        if (1 === pageNum && 0 === o(".wyp-unsplash-list > span").length) {
+                                o(".wyp-unsplash-list").html(
+                                        "<div class='llimphi-stock-error-msg'>No se pudieron cargar imágenes de este proveedor. Cambia la fuente arriba o intenta otra búsqueda.</div>"
+                                );
+                        } else {
+                                Li("Error de Carga", (err && err.message) || "No se pudo cargar la librería de imágenes.", "jsonError");
+                        }
                 });
         }
 
         function Fi() {
-                o(".wyp-unsplash-list > span:in-viewport").each(function() {
-                        o(this).css("background-image", "url(" + o(this).attr("data-thumb") + ")")
-                })
+                o(".wyp-unsplash-list > span img.wyp-stock-thumb").each(function() {
+                        if (this.complete && this.naturalWidth > 0) {
+                                this.classList.add("is-loaded");
+                        }
+                });
         }
 
         function ji() {
-                if (0 < o(".wyp-unsplash-list > span:nth-last-child(-n+4):in-viewport").length) {
-                        var e = o(".wyp-unsplash-list > span").length;
-                        !1 == window.getJsonNow && Wi(e / 10 + 1)
+                var listNode = o(".wyp-unsplash-list").get(0);
+                if (!listNode || window.getJsonNow || !window.stockHasMore) return;
+                if (listNode.scrollTop + listNode.clientHeight >= listNode.scrollHeight - 100) {
+                        Wi(window.stockNextPage || 2);
                 }
         }
 
@@ -6322,14 +6466,23 @@
                         "wyp-control-key-down": !1
                 }, window.bMode) {
                 var savedPrefs = window.__llimphiBridge ? window.__llimphiBridge.getConfig().prefs : {};
+                function parseBoolPref(val, fallback) {
+                        if (val === void 0 || val === null) return fallback;
+                        if ("string" === typeof val) {
+                                var low = val.trim().toLowerCase();
+                                if ("false" === low || "0" === low || "" === low) return !1;
+                                if ("true" === low || "1" === low) return !0;
+                        }
+                        return Boolean(val);
+                }
                 window.ypOption = {
-                        fixed_right_panel: Boolean(savedPrefs.fixed_right_panel),
-                        fixed_left_bar: Boolean(savedPrefs.fixed_left_bar),
+                        fixed_right_panel: parseBoolPref(savedPrefs.fixed_right_panel, !1),
+                        fixed_left_bar: parseBoolPref(savedPrefs.fixed_left_bar, !1),
                         hide_premium_options: !1,
-                        show_css_selector: Boolean(savedPrefs.show_css_selector),
-                        smart_responsive_technology: savedPrefs.smart_responsive_technology !== void 0 ? Boolean(savedPrefs.smart_responsive_technology) : !0,
-                        smart_important_tag: savedPrefs.smart_important_tag !== void 0 ? Boolean(savedPrefs.smart_important_tag) : !0,
-                        append_auto_comments: savedPrefs.append_auto_comments !== void 0 ? Boolean(savedPrefs.append_auto_comments) : !0
+                        show_css_selector: parseBoolPref(savedPrefs.show_css_selector, !1),
+                        smart_responsive_technology: parseBoolPref(savedPrefs.smart_responsive_technology, !0),
+                        smart_important_tag: parseBoolPref(savedPrefs.smart_important_tag, !0),
+                        append_auto_comments: parseBoolPref(savedPrefs.append_auto_comments, !0)
                 }, window.selectorComments = {};
         }
         var qi = {};
@@ -6481,7 +6634,7 @@
                                 "wyp-h-trfm") && C() && Ji.addClass("wyp-h-trfm"), !1
                 }), 0 == o(".css-editor-btn").length && tn.addClass("wyp-css-editor-disable"), o(".wyp-t-cont").each(function() {
                         0 == o(this).find(".op-g").length && o(this).parent().addClass("empty-property")
-                }), Ji.addClass("non-logged-in logged-in"), o("#c-t-list .type-disabled").each(function() {
+                }), o("#c-t-list .type-disabled").each(function() {
                         var e = o(this).attr("data-value");
                         o(".editor-tabs." + e + "-tab").addClass("disabled"), o(".editor-tabs." + e + "-tab").attr("title", qi
                                 .type_not_available)
@@ -7149,6 +7302,18 @@
                         o(".anim-bar").addClass("anim-bar-dragged"), o(".fake-layer").remove(), setTimeout(function() {
                                 Ct()
                         }, 5)
+                }
+        }), o(".editor-leftbar").draggable({
+                cancel: ".leftbar-button, .left-menu-sublist, input, label, select",
+                containment: "window",
+                start: function() {
+                        if (window.ypOption.fixed_left_bar) return !1;
+                        tn.append("<div class='fake-layer' style='background-color:rgba(0,0,0,0.03);'></div>");
+                },
+                stop: function() {
+                        o(".fake-layer").remove();
+                        window.leftBarSize = o(".editor-leftbar").get(0).getBoundingClientRect();
+                        C() && Ze();
                 }
         }), o("#leftAreaEditor").draggable({
                 handle: "#cssEditorBar",
@@ -8800,7 +8965,7 @@
                         window.bMode && o(this).attr("href", (function() {
                                 try {
                                         var h = document.getElementById("iframe").contentWindow.location.href;
-                                        return (!h || "about:blank" === h) ? window.location.href : h;
+                                        return (!h || "about:blank" === h || "about:srcdoc" === h) ? window.location.href : h;
                                 } catch (_e) {
                                         return window.location.href;
                                 }
@@ -10189,7 +10354,16 @@
                         .which || "187" == t.which || "189" == t.which) && t.preventDefault()
         }), o(document).on("click", ".wyp-unsplash-list > span > i", function() {
                 var e = o(this);
-                if (clearInterval(window.ypLocalUploader), window.ypData.demo_mode || window.bMode) return !1;
+                if (clearInterval(window.ypLocalUploader), window.ypData.demo_mode) return !1;
+                if (window.bMode) {
+                        var parentSpan = e.parent();
+                        var selectedSrc = parentSpan.attr("data-resolved") || parentSpan.attr("data-regular") || parentSpan.attr("data-small") || "";
+                        if (selectedSrc) {
+                                parentSpan.closest(".op-c").find(".wyp-input").val(selectedSrc).trigger("keyup");
+                        }
+                        o(".wyp-unsplash-btn.active").trigger("click");
+                        return !1;
+                }
                 var t = 0;
                 return window.ypLocalUploader = setInterval(function() {
                         t++, 0 == t % 2 ? (e.text("Upload."), e.css("padding-left", "0px")) : (e.text("Upload.."), e
@@ -10213,35 +10387,141 @@
         var Fn;
         o("#unsplash-search").on("keyup", function() {
                         window.glblUnsplashIndex = 0, clearTimeout(Fn), Fn = setTimeout(function() {
-                                o(".wyp-unsplash-list").empty(), Wi(null)
-                        }, 400)
+                                o(".wyp-unsplash-list").empty(), Wi(1)
+                        }, 360)
+                }), o("#llimphi-stock-provider").on("change", function() {
+                        var prov = o(this).val() || "openverse";
+                        updateStockProviderUi(prov);
+                        if (window.__llimphiBridge && window.__llimphiBridge.savePref) {
+                                window.__llimphiBridge.savePref("stock_provider", prov);
+                        }
+                        o(".wyp-unsplash-list").empty();
+                        hn = !0;
+                        Wi(1);
                 }), o(document).on("click", ".wyp-unsplash-list > span", function() {
                         var e = o(this),
                                 t;
                         if (e.hasClass("active") && !1 == e.hasClass("unsplash-img-loading")) return e.find("i").trigger("click"), !1;
-                        var a = 100 * _().width() / Ji.width();
-                        a = parseInt(2560 * a / 100), a = 10 * Math.ceil(a / 10), t = 200 > a ? e.attr("data-thumb") : 400 > a ? e.attr(
-                                        "data-small") : 1080 > a ? e.attr("data-regular") : e.attr("data-regular").replace(/w=1080/g, "w=" + a),
-                                null != e.attr("data-local") && null != e.attr("data-local") && (t = e.attr("data-local")), e.parent().parent()
-                                .parent().parent().find(".wyp-input").val(t).trigger("keyup"), o(
-                                        ".wyp-unsplash-list > span.unsplash-img-loading").removeClass("unsplash-img-loading"), e.attr(
-                                        "data-content", "1%");
-                        var i = 1;
-                        e.addClass("unsplash-img-loading"), Ji.find("#unsplash-img-loader").remove(), Ji.append("<img src='" + t +
-                                "' id='unsplash-img-loader' />"), Ji.find("#unsplash-img-loader").on("load", function() {
-                                i = 100, e.attr("data-content", i + "%"), clearTimeout(window.unsplashLoaderIn), setTimeout(
-                                        function() {
-                                                e.removeClass("unsplash-img-loading"), o(
-                                                        ".wyp-unsplash-list > span.active,.wyp-gradient-demo.active,.wyp-bg-ast.active"
-                                                        ).removeClass("active"), e.addClass("active")
-                                        }, 500)
-                        }), clearInterval(window.unsplashLoaderIn), window.unsplashLoaderIn = setInterval(function() {
-                                var t = 8;
-                                97 < i ? t = 1.1 : 95 < i ? t = 1.2 : 90 < i ? t = 1.3 : 80 < i ? t = 1.4 : 70 < i ? t = 1.5 :
-                                        60 < i ? t = 1.6 : 50 < i ? t = 1.7 : 40 < i ? t = 1.8 : 30 < i ? t = 1.9 : 20 < i && (
-                                                t = 2), 99 != i && (i += Math.floor(Math.random() * t)), e.attr("data-content",
-                                                i + "%")
-                        }, 100), o(".wyp-background-image-show").hide()
+                        var elWidth = _().width() || 0;
+                        var frameWidth = Ji.width() || 1280;
+                        var a = elWidth > 0 ? Math.min(1280, Math.round(elWidth)) : Math.min(1280, Math.round(frameWidth));
+                        a = Math.max(200, 10 * Math.ceil(a / 10));
+                        var regUrl = e.attr("data-regular") || "";
+                        var smallUrl = e.attr("data-small") || "";
+                        var thumbUrl = e.attr("data-thumb") || "";
+                        t = 220 > a ? (thumbUrl || smallUrl || regUrl) : 480 > a ? (smallUrl || regUrl || thumbUrl) : (regUrl || smallUrl || thumbUrl);
+                        if (regUrl && -1 !== regUrl.indexOf("images.unsplash.com") && a > 480) {
+                                t = regUrl.replace(/w=\d+/g, "w=" + Math.min(1280, a));
+                        }
+                        if (null != e.attr("data-local")) t = e.attr("data-local");
+                        if (null != e.attr("data-resolved")) t = e.attr("data-resolved");
+
+                        var inputEl = e.closest(".op-c").find(".wyp-input");
+                        inputEl.val(t).trigger("keyup");
+
+                        var loadToken = (window.stockLoadToken = (window.stockLoadToken || 0) + 1);
+                        o(".wyp-unsplash-list > span.unsplash-img-loading").removeClass("unsplash-img-loading").removeAttr("data-content");
+                        clearInterval(window.unsplashLoaderIn);
+                        clearTimeout(window.unsplashLoadTimeout);
+
+                        var i = 15;
+                        e.attr("data-content", i + "%").addClass("unsplash-img-loading");
+                        Ji.find("#unsplash-img-loader").remove();
+                        o(".wyp-background-image-show").hide();
+
+                        var settled = !1;
+                        function finishSuccess(finalUrl) {
+                                if (settled || loadToken !== window.stockLoadToken) return;
+                                settled = !0;
+                                clearInterval(window.unsplashLoaderIn);
+                                clearTimeout(window.unsplashLoadTimeout);
+                                if (finalUrl && inputEl.val() !== finalUrl) {
+                                        e.attr("data-resolved", finalUrl);
+                                        inputEl.val(finalUrl).trigger("keyup");
+                                }
+                                e.attr("data-content", "100%");
+                                setTimeout(function() {
+                                        if (loadToken !== window.stockLoadToken) return;
+                                        e.removeClass("unsplash-img-loading").removeAttr("data-content");
+                                        o(".wyp-unsplash-list > span.active,.wyp-gradient-demo.active,.wyp-bg-ast.active").removeClass("active");
+                                        e.addClass("active");
+                                }, 180);
+                        }
+
+                        function finishError() {
+                                if (settled || loadToken !== window.stockLoadToken) return;
+                                settled = !0;
+                                clearInterval(window.unsplashLoaderIn);
+                                clearTimeout(window.unsplashLoadTimeout);
+                                e.removeClass("unsplash-img-loading").removeAttr("data-content");
+                                Li("No se pudo cargar la imagen", "El sitio bloqueó o agotó el tiempo para esta foto. Prueba otra imagen o cambia la fuente.", "imgLoadErr");
+                        }
+
+                        function tryBridgeFallback() {
+                                if (settled || loadToken !== window.stockLoadToken) return;
+                                if (!window.__llimphiBridge || !window.__llimphiBridge.fetchImageData) {
+                                        finishError();
+                                        return;
+                                }
+                                e.attr("data-content", "85%");
+                                window.__llimphiBridge.fetchImageData(t).then(function(dataUrl) {
+                                        if (settled || loadToken !== window.stockLoadToken) return;
+                                        if (!dataUrl) {
+                                                finishError();
+                                                return;
+                                        }
+                                        // Convertir a blob URL corta en la pestaña para evitar ";" de data: base64 en el parser CSS
+                                        try {
+                                                var parts = dataUrl.split(",");
+                                                var mimeMatch = parts[0].match(/:(.*?);/);
+                                                var mime = mimeMatch ? mimeMatch[1] : "image/jpeg";
+                                                var binStr = atob(parts[1] || "");
+                                                var bytes = new Uint8Array(binStr.length);
+                                                for (var bi = 0; bi < binStr.length; bi++) {
+                                                        bytes[bi] = binStr.charCodeAt(bi);
+                                                }
+                                                var blob = new Blob([bytes], { type: mime });
+                                                var iframeEl = document.getElementById("iframe");
+                                                var frameWin = (iframeEl && iframeEl.contentWindow) || window;
+                                                var blobUrl = frameWin.URL.createObjectURL(blob);
+                                                var testImg = new Image();
+                                                testImg.onload = function() { finishSuccess(blobUrl); };
+                                                testImg.onerror = function() { finishError(); };
+                                                testImg.src = blobUrl;
+                                        } catch (_blobErr) {
+                                                finishError();
+                                        }
+                                }).catch(function() {
+                                        finishError();
+                                });
+                        }
+
+                        window.unsplashLoaderIn = setInterval(function() {
+                                if (settled || loadToken !== window.stockLoadToken) {
+                                        clearInterval(window.unsplashLoaderIn);
+                                        return;
+                                }
+                                if (i < 90) {
+                                        i = Math.min(90, i + (i < 55 ? 14 : 7));
+                                        e.attr("data-content", i + "%");
+                                }
+                        }, 90);
+
+                        var fallbackTriggered = !1;
+                        function triggerFallbackOnce() {
+                                if (fallbackTriggered || settled || loadToken !== window.stockLoadToken) return;
+                                fallbackTriggered = !0;
+                                tryBridgeFallback();
+                        }
+
+                        window.unsplashLoadTimeout = setTimeout(triggerFallbackOnce, 5000);
+
+                        var loaderImg = new Image();
+                        loaderImg.onload = function() {
+                                finishSuccess(t);
+                        };
+                        loaderImg.onerror = triggerFallbackOnce;
+                        loaderImg.src = t;
                 }), o(".wyp-unsplash-list").on("scroll", o.throttle(function() {
                         ji()
                 }, 64)), window.isDynamicSelectorsReady = !0, (function setupExtensionEnhancements() {
@@ -10320,12 +10600,22 @@
                                 return !1;
                         });
 
+                        (function initStockProviderUi() {
+                                var initialProv = getActiveStockProvider();
+                                o("#llimphi-stock-provider").val(initialProv);
+                                updateStockProviderUi(initialProv);
+                        })();
+
                         o("#llimphi-unsplash-key-save").on("click", function() {
                                 var btn = o(this);
                                 var key = o("#llimphi-unsplash-key-input").val().trim();
                                 if (!window.__llimphiBridge) return !1;
                                 window.__llimphiBridge.setUnsplashKey(key).then(function() {
                                         btn.text("Guardada");
+                                        if (key) {
+                                                o("#llimphi-stock-provider").val("unsplash");
+                                                updateStockProviderUi("unsplash");
+                                        }
                                         o(".wyp-unsplash-list").empty();
                                         hn = !1;
                                         Wi(1);

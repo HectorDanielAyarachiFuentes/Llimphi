@@ -202,7 +202,18 @@ test("manifest.json cumple permisos mínimos MV3 y compatibilidad Firefox", () =
   assert.ok(!manifest.permissions.includes("cookies"));
   assert.ok(!manifest.permissions.includes("<all_urls>"));
 
-  assert.deepEqual(manifest.host_permissions, ["https://api.unsplash.com/*"]);
+  assert.ok(!manifest.host_permissions.includes("<all_urls>"));
+  assert.deepEqual(manifest.host_permissions, [
+    "https://api.openverse.org/*",
+    "https://commons.wikimedia.org/*",
+    "https://upload.wikimedia.org/*",
+    "https://thumb.wikimedia.org/*",
+    "https://live.staticflickr.com/*",
+    "https://picsum.photos/*",
+    "https://fastly.picsum.photos/*",
+    "https://api.unsplash.com/*",
+    "https://images.unsplash.com/*",
+  ]);
   assert.equal(manifest.author, "Hector Daniel Ayarachi Fuentes");
   assert.deepEqual(manifest.background, {
     service_worker: "background.js",
@@ -339,9 +350,72 @@ test("background.js construye URLs de Unsplash, registra auto-applier y protege 
 
   const sandbox = {
     URL,
+    btoa,
     console,
     fetch: async (url, init) => {
       calls.fetch.push({ url, init });
+      if (url.includes("api.openverse.org")) {
+        if (url.includes("q=fallbacktest")) {
+          return { ok: false, status: 503, json: async () => ({}) };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            result_count: 1,
+            results: [
+              {
+                id: "ov-1",
+                title: "Mountain Lake",
+                creator: "Openverse Author",
+                thumbnail: "https://api.openverse.org/v1/images/ov-1/thumb/",
+                url: "https://live.staticflickr.com/1/ov-1_b.jpg",
+              },
+            ],
+          }),
+        };
+      }
+      if (url.includes("commons.wikimedia.org")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            query: {
+              pages: {
+                101: {
+                  pageid: 101,
+                  index: 0,
+                  title: "File:Sunset.jpg",
+                  imageinfo: [
+                    {
+                      thumburl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Sunset.jpg/500px-Sunset.jpg",
+                      url: "https://upload.wikimedia.org/wikipedia/commons/a/ab/Sunset.jpg",
+                      mime: "image/jpeg",
+                      width: 1600,
+                      size: 400000,
+                    },
+                  ],
+                },
+              },
+            },
+          }),
+        };
+      }
+      if (url.includes("picsum.photos/v2/list")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [{ id: "10", author: "Paul Jarvis" }],
+        };
+      }
+      if (url.includes("live.staticflickr.com/1/ov-1_b.jpg")) {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: (name) => (name.toLowerCase() === "content-type" ? "image/jpeg" : null) },
+          arrayBuffer: async () => new Uint8Array([0xff, 0xd8, 0xff, 0xe0]).buffer,
+        };
+      }
       if (url.includes("query=fail")) {
         return { ok: false, status: 403, json: async () => ({}) };
       }
@@ -546,6 +620,62 @@ test("background.js construye URLs de Unsplash, registra auto-applier y protege 
       }
     );
   });
+
+  // Proveedores alternativos sin clave API (Openverse, Wikimedia Commons, Lorem Picsum) + fallback
+  assert.match(sandbox.buildOpenverseUrl({ query: "café", page: 1 }), /api\.openverse\.org/);
+  assert.match(sandbox.buildWikimediaUrl({ query: "bosque", page: 2 }), /commons\.wikimedia\.org/);
+  assert.match(sandbox.buildPicsumUrl({ page: 1 }), /picsum\.photos\/v2\/list/);
+
+  await new Promise((resolve) => {
+    messageHandler(
+      { type: "LLIMPHI_UNSPLASH_FETCH", payload: { query: "nature", page: 1, provider: "openverse" } },
+      {},
+      (res) => {
+        assert.equal(res.ok, true);
+        assert.equal(res.data.provider, "openverse");
+        assert.equal(res.data.results[0].urls.regular, "https://live.staticflickr.com/1/ov-1_b.jpg");
+        resolve();
+      }
+    );
+  });
+
+  await new Promise((resolve) => {
+    messageHandler(
+      { type: "LLIMPHI_UNSPLASH_FETCH", payload: { query: "fallbacktest", page: 1, provider: "openverse" } },
+      {},
+      (res) => {
+        assert.equal(res.ok, true);
+        assert.equal(res.data.provider, "wikimedia");
+        assert.match(res.data.results[0].urls.regular, /960px-Sunset\.jpg/);
+        resolve();
+      }
+    );
+  });
+
+  await new Promise((resolve) => {
+    messageHandler(
+      { type: "LLIMPHI_UNSPLASH_FETCH", payload: { query: "", page: 1, provider: "picsum" } },
+      {},
+      (res) => {
+        assert.equal(res.ok, true);
+        assert.equal(res.data.provider, "picsum");
+        assert.equal(res.data.results[0].urls.thumb, "https://picsum.photos/id/10/320/220");
+        resolve();
+      }
+    );
+  });
+
+  await new Promise((resolve) => {
+    messageHandler(
+      { type: "LLIMPHI_FETCH_IMAGE_DATA", payload: { url: "https://live.staticflickr.com/1/ov-1_b.jpg" } },
+      {},
+      (res) => {
+        assert.equal(res.ok, true);
+        assert.match(res.dataUrl, /^data:image\/jpeg;base64,/);
+        resolve();
+      }
+    );
+  });
 });
 
 test("bridge.js lee bootstrap, elimina el nodo del DOM, valida tokens y enruta almacenamiento", async () => {
@@ -640,6 +770,18 @@ test("bridge.js lee bootstrap, elimina el nodo del DOM, valida tokens y enruta a
   assert.deepStrictEqual(JSON.parse(JSON.stringify(unsplashRes)), {
     echoedAction: "UNSPLASH_FETCH",
     payload: { query: "montaña", page: 2 },
+  });
+
+  const ovRes = await bridge.fetchUnsplash("bosque", 1, "openverse");
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(ovRes)), {
+    echoedAction: "UNSPLASH_FETCH",
+    payload: { query: "bosque", page: 1, provider: "openverse" },
+  });
+
+  const imgDataRes = await bridge.fetchImageData("https://thumb.wikimedia.org/a.jpg");
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(imgDataRes)), {
+    echoedAction: "FETCH_IMAGE_DATA",
+    payload: { url: "https://thumb.wikimedia.org/a.jpg" },
   });
 
   await bridge.saveSiteStyles({ css: "h1{color:blue;}", annotated: "h1{color:blue;}", comments: {} });
@@ -907,6 +1049,11 @@ test("editor.html, CSS y llimphi.js eliminan deuda WordPress/CORS y habilitan nu
   assert.ok(llimphiJs.includes("wyp-move-handle"));
   assert.ok(llimphiJs.includes("wyp-resize-corner-se"));
   assert.ok(llimphiJs.includes("[data-wyp-dragging='1']"));
+  // starter.js conserva vista exacta (scroll, @media, eager imgs y sin añadir .logged-in al sitio)
+  assert.ok(starterJs.includes("headStyleDescriptors"));
+  assert.ok(starterJs.includes("data-llimphi-anchor"));
+  assert.ok(starterJs.includes("adoptedStyleSheets"));
+  assert.doesNotMatch(llimphiJs, /Ji\.addClass\("non-logged-in logged-in"\)/);
 });
 
 test("motor de arrastre (drag-engine) evita mover html/body, preserva transforms y calcula snap/redimensionado", () => {
@@ -1035,4 +1182,34 @@ test("motor de arrastre (drag-engine) evita mover html/body, preserva transforms
   });
   assert.equal(keepR.width, 150);
   assert.equal(keepR.height, 75);
+});
+
+test("starter.js y llimphi.js protegen snapshot srcdoc y cierre para Firefox", () => {
+  const starterCode = readRepoFile("starter.js");
+  const llimphiCode = readRepoFile("editor/js/llimphi.js");
+
+  assert.match(starterCode, /function buildSnapshotHtml\(/);
+  assert.match(starterCode, /iframeNode\.srcdoc\s*=\s*snapshotHtml/);
+  assert.match(starterCode, /href\s*!==\s*"about:srcdoc"/);
+  assert.match(starterCode, /data-llimphi-iframe-stub/);
+  assert.match(starterCode, /return hydrateIframeFromSnapshot\(\)/);
+  assert.match(starterCode, /adoptedStyleSheets[\s\S]*llimphi-frame-inline/);
+  assert.match(starterCode, /"about:blank"\s*&&[\s\S]*?"about:srcdoc"/);
+  assert.match(starterCode, /pageSnapshot\.scrollY\s*>\s*8/);
+  assert.match(starterCode, /LLIMPHI_FETCH_IMAGE_DATA/);
+  assert.match(starterCode, /function isAdIframe\(/);
+  assert.match(starterCode, /#intro-placement/);
+  assert.match(starterCode, /isNearViewport/);
+  assert.match(starterCode, /unlockScrollAttrList/);
+  assert.doesNotMatch(starterCode, /function applyAttrs\(/);
+
+  assert.match(
+    llimphiCode,
+    /"about:blank"\s*===\s*h\s*\|\|\s*"about:srcdoc"\s*===\s*h/
+  );
+  assert.match(llimphiCode, /wyp-stock-thumb/);
+  assert.match(llimphiCode, /triggerFallbackOnce/);
+  assert.match(llimphiCode, /function parseBoolPref\(/);
+  assert.match(llimphiCode, /fixed_left_bar:\s*parseBoolPref\(savedPrefs\.fixed_left_bar,\s*!1\)/);
+  assert.match(readRepoFile("editor.html"), /id="llimphi-stock-provider"/);
 });

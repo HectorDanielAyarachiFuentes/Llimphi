@@ -10,7 +10,8 @@
         iframeEl &&
         iframeEl.contentWindow &&
         iframeEl.contentWindow.location.href &&
-        iframeEl.contentWindow.location.href !== "about:blank"
+        iframeEl.contentWindow.location.href !== "about:blank" &&
+        iframeEl.contentWindow.location.href !== "about:srcdoc"
       ) {
         targetHref = iframeEl.contentWindow.location.href;
       }
@@ -251,13 +252,35 @@
             payload: {
               query: payload.query || "",
               page: payload.page || 1,
+              provider: payload.provider || "",
             },
           })
           .then(function (res) {
             if (res && res.ok) {
               reply(true, res.data);
             } else {
-              reply(false, null, (res && res.error) || "Error de Unsplash API");
+              reply(false, null, (res && res.error) || "Error obteniendo imágenes");
+            }
+          })
+          .catch(function (err) {
+            reply(false, null, err && err.message ? err.message : String(err));
+          });
+        return;
+      }
+
+      if (action === "FETCH_IMAGE_DATA") {
+        chrome.runtime
+          .sendMessage({
+            type: "LLIMPHI_FETCH_IMAGE_DATA",
+            payload: {
+              url: payload.url || "",
+            },
+          })
+          .then(function (res) {
+            if (res && res.ok && res.dataUrl) {
+              reply(true, res.dataUrl);
+            } else {
+              reply(false, null, (res && res.error) || "No se pudo descargar la imagen");
             }
           })
           .catch(function (err) {
@@ -386,82 +409,545 @@
   }
 
   function applyFrameCssWithFallback(iframeDoc, frameCssText) {
-    var linkNode = iframeDoc.createElement("link");
-    linkNode.rel = "stylesheet";
-    linkNode.id = "llimphi-frame";
-    linkNode.href = chrome.runtime.getURL("editor/css/frame.css");
-    linkNode.type = "text/css";
-    linkNode.media = "all";
+    if (!iframeDoc) return;
+    var appliedInlineOrAdopted = false;
 
-    linkNode.onerror = function () {
+    if (frameCssText) {
       try {
-        if (frameCssText && iframeDoc.adoptedStyleSheets && iframeDoc.defaultView) {
+        if (iframeDoc.adoptedStyleSheets && iframeDoc.defaultView && iframeDoc.defaultView.CSSStyleSheet) {
           var sheet = new iframeDoc.defaultView.CSSStyleSheet();
           sheet.replaceSync(frameCssText);
           iframeDoc.adoptedStyleSheets = iframeDoc.adoptedStyleSheets.concat([sheet]);
+          appliedInlineOrAdopted = true;
         }
       } catch (_e) {
-        // Ignorar si el navegador/documento no admite adoptedStyleSheets
+        // Fallback a <style> inline / <link> abajo
       }
-    };
+      if (!appliedInlineOrAdopted && iframeDoc.head && !iframeDoc.getElementById("llimphi-frame-inline")) {
+        try {
+          var inlineFrameStyle = iframeDoc.createElement("style");
+          inlineFrameStyle.id = "llimphi-frame-inline";
+          inlineFrameStyle.setAttribute("data-llimphi-ui", "true");
+          inlineFrameStyle.textContent = frameCssText;
+          iframeDoc.head.appendChild(inlineFrameStyle);
+          appliedInlineOrAdopted = true;
+        } catch (_inlineErr) {}
+      }
+    }
 
-    if (iframeDoc.head) {
+    if (!appliedInlineOrAdopted && iframeDoc.head && !iframeDoc.getElementById("llimphi-frame")) {
+      var linkNode = iframeDoc.createElement("link");
+      linkNode.rel = "stylesheet";
+      linkNode.id = "llimphi-frame";
+      linkNode.href = chrome.runtime.getURL("editor/css/frame.css");
+      linkNode.type = "text/css";
+      linkNode.media = "all";
+      linkNode.onerror = function () {
+        if (frameCssText && iframeDoc.head && !iframeDoc.getElementById("llimphi-frame-inline")) {
+          var fallbackStyle = iframeDoc.createElement("style");
+          fallbackStyle.id = "llimphi-frame-inline";
+          fallbackStyle.setAttribute("data-llimphi-ui", "true");
+          fallbackStyle.textContent = frameCssText;
+          iframeDoc.head.appendChild(fallbackStyle);
+        }
+      };
       iframeDoc.head.appendChild(linkNode);
     }
   }
 
+  function extractLiveCssRules(sheet) {
+    if (!sheet || sheet.disabled) return "";
+    try {
+      if (!sheet.cssRules || !sheet.cssRules.length) return "";
+      var out = [];
+      for (var i = 0; i < sheet.cssRules.length; i++) {
+        out.push(sheet.cssRules[i].cssText);
+      }
+      var joined = out.join("\n");
+      var mediaText = sheet.media && sheet.media.mediaText ? String(sheet.media.mediaText).trim() : "";
+      if (mediaText && mediaText !== "all" && mediaText !== "screen") {
+        return "@media " + mediaText + " {\n" + joined + "\n}";
+      }
+      return joined;
+    } catch (_err) {
+      return "";
+    }
+  }
+
+  function collectElementAttrs(el, filterClasses) {
+    if (!el || !el.attributes) return [];
+    var attrs = [];
+    for (var i = 0; i < el.attributes.length; i++) {
+      var attr = el.attributes[i];
+      if (!attr || !attr.name || attr.name.indexOf("data-llimphi-") === 0) continue;
+      var val = attr.value;
+      if (filterClasses && attr.name === "class") {
+        val = String(val || "")
+          .split(/\s+/)
+          .filter(function (c) {
+            return c && !/^(yp-llimphi|llimphi-|wyp-)/.test(c);
+          })
+          .join(" ");
+      }
+      attrs.push([attr.name, val]);
+    }
+    return attrs;
+  }
+
+  function syncStyleElementCssom(origStyle, clonedStyle) {
+    if (!origStyle || !clonedStyle) return;
+    try {
+      if (!origStyle.sheet) return;
+      if (origStyle.sheet.disabled) {
+        clonedStyle.disabled = true;
+        return;
+      }
+      var rawText = origStyle.textContent || "";
+      var isDynamicCssInJs =
+        !rawText.trim() ||
+        origStyle.hasAttribute("data-emotion") ||
+        origStyle.hasAttribute("data-styled") ||
+        origStyle.hasAttribute("data-styled-components") ||
+        origStyle.hasAttribute("data-jss");
+      if (isDynamicCssInJs) {
+        var serialized = "";
+        if (origStyle.sheet.cssRules && origStyle.sheet.cssRules.length) {
+          var rules = [];
+          for (var i = 0; i < origStyle.sheet.cssRules.length; i++) {
+            rules.push(origStyle.sheet.cssRules[i].cssText);
+          }
+          serialized = rules.join("\n");
+        }
+        if (serialized) {
+          clonedStyle.textContent = serialized;
+        }
+      }
+    } catch (_e) {}
+  }
+
+  function escapeHtmlAttr(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;")
+      .replace(/"/g, "&quot;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
+  function serializeElementAttrs(attrs) {
+    if (!Array.isArray(attrs) || !attrs.length) return "";
+    var parts = [];
+    for (var i = 0; i < attrs.length; i++) {
+      var pair = attrs[i];
+      if (!pair || !pair[0]) continue;
+      var attrName = String(pair[0]).trim();
+      if (!/^[a-zA-Z_:][a-zA-Z0-9_:\-.]*$/.test(attrName)) continue;
+      parts.push(attrName + '="' + escapeHtmlAttr(pair[1]) + '"');
+    }
+    return parts.length ? " " + parts.join(" ") : "";
+  }
+
+  function buildSnapshotHtml(snapshot) {
+    var baseAttr = escapeHtmlAttr(snapshot.baseHref || snapshot.url || "");
+    var safeTitle = escapeHtmlAttr(snapshot.title || hostname || "");
+    var headParts = [
+      '<meta charset="utf-8">',
+      baseAttr ? '<base href="' + baseAttr + '">' : "",
+      safeTitle ? "<title>" + safeTitle + "</title>" : "",
+    ];
+    var descriptors = snapshot.headStyleDescriptors || [];
+    for (var i = 0; i < descriptors.length; i++) {
+      var desc = descriptors[i];
+      if (!desc) continue;
+      if (desc.kind === "link" && desc.href) {
+        var attrs = ['rel="stylesheet"', 'href="' + escapeHtmlAttr(desc.href) + '"'];
+        if (desc.media) attrs.push('media="' + escapeHtmlAttr(desc.media) + '"');
+        if (desc.crossOrigin) attrs.push('crossorigin="' + escapeHtmlAttr(desc.crossOrigin) + '"');
+        if (desc.referrerPolicy) attrs.push('referrerpolicy="' + escapeHtmlAttr(desc.referrerPolicy) + '"');
+        headParts.push("<link " + attrs.join(" ") + ">");
+      } else if (desc.kind === "style" && desc.cssText) {
+        var sAttrs = ['data-llimphi-snapshot="true"'];
+        if (desc.id) sAttrs.push('id="' + escapeHtmlAttr(desc.id) + '"');
+        if (desc.media) sAttrs.push('media="' + escapeHtmlAttr(desc.media) + '"');
+        if (desc.nonce) sAttrs.push('nonce="' + escapeHtmlAttr(desc.nonce) + '"');
+        var safeCss = String(desc.cssText).replace(/<\/(style)/gi, "<\\/$1");
+        headParts.push("<style " + sAttrs.join(" ") + ">" + safeCss + "</style>");
+      }
+    }
+    return (
+      "<!DOCTYPE html><html" +
+      serializeElementAttrs(snapshot.htmlAttrs) +
+      "><head>" +
+      headParts.join("") +
+      "</head><body" +
+      serializeElementAttrs(snapshot.bodyAttrs) +
+      ">" +
+      (snapshot.bodyHtml || "") +
+      "</body></html>"
+    );
+  }
+
   function capturePageSnapshot() {
-    var baseHref = document.baseURI || window.location.href;
-    var cssChunks = [];
-    var externalLinks = [];
-    var seenLinks = {};
+    var baseHref = window.location.href;
+    try {
+      if (document.baseURI) baseHref = document.baseURI;
+    } catch (_baseErr) {}
+    var scrollX = 0;
+    var scrollY = 0;
+    try {
+      scrollX = window.scrollX || (document.documentElement && document.documentElement.scrollLeft) || 0;
+      scrollY = window.scrollY || (document.documentElement && document.documentElement.scrollTop) || 0;
+    } catch (_scrollErr) {}
+
+    var headStyleDescriptors = [];
+    try {
+      if (document.head) {
+        var headStyleNodes = document.head.querySelectorAll("link[rel~='stylesheet'], style");
+        for (var i = 0; i < headStyleNodes.length; i++) {
+          try {
+            var sNode = headStyleNodes[i];
+            if (sNode.hasAttribute("data-llimphi-ui")) continue;
+            if (sNode.tagName === "LINK") {
+              if (sNode.disabled || (sNode.sheet && sNode.sheet.disabled)) continue;
+              var href = sNode.href || sNode.getAttribute("href") || "";
+              if (!href) continue;
+              if (href.indexOf("blob:") === 0) {
+                var blobCss = extractLiveCssRules(sNode.sheet);
+                if (blobCss) {
+                  headStyleDescriptors.push({
+                    kind: "style",
+                    cssText: blobCss,
+                    media: sNode.getAttribute("media") || "",
+                  });
+                }
+                continue;
+              }
+              headStyleDescriptors.push({
+                kind: "link",
+                href: href,
+                media: sNode.getAttribute("media") || "",
+                crossOrigin: sNode.getAttribute("crossorigin") || "",
+                referrerPolicy: sNode.getAttribute("referrerpolicy") || "",
+              });
+            } else if (sNode.tagName === "STYLE") {
+              if (sNode.sheet && sNode.sheet.disabled) continue;
+              var styleClone = sNode.cloneNode(true);
+              syncStyleElementCssom(sNode, styleClone);
+              var txt = styleClone.textContent || "";
+              if (txt.trim()) {
+                headStyleDescriptors.push({
+                  kind: "style",
+                  id: sNode.id || "",
+                  cssText: txt,
+                  media: sNode.getAttribute("media") || "",
+                  nonce: sNode.nonce || sNode.getAttribute("nonce") || "",
+                });
+              }
+            }
+          } catch (_styleNodeErr) {}
+        }
+      }
+    } catch (_headStylesErr) {}
 
     try {
-      var sheets = Array.from(document.styleSheets || []);
-      for (var i = 0; i < sheets.length; i++) {
-        var sheet = sheets[i];
+      if (document.adoptedStyleSheets && document.adoptedStyleSheets.length) {
+        for (var a = 0; a < document.adoptedStyleSheets.length; a++) {
+          var aSheet = document.adoptedStyleSheets[a];
+          var aCss = extractLiveCssRules(aSheet);
+          if (aCss) {
+            headStyleDescriptors.push({
+              kind: "style",
+              cssText: aCss,
+              media: "",
+              adopted: true,
+            });
+          }
+        }
+      }
+    } catch (_adoptedErr) {}
+
+    var bodyClone = null;
+    try {
+      if (document.body) {
+        bodyClone = document.body.cloneNode(true);
+      }
+    } catch (_cloneErr) {
+      bodyClone = null;
+    }
+
+    function isAdIframe(origEl, clonedEl) {
+      var sig = [
+        clonedEl.id || "",
+        clonedEl.getAttribute("name") || "",
+        clonedEl.getAttribute("class") || "",
+        clonedEl.getAttribute("title") || "",
+        clonedEl.getAttribute("src") || "",
+      ].join(" ");
+      if (
+        /google_ads|doubleclick|googlesyndication|adserver|taboola|outbrain|marfeel|safeframe|prebid|criteo|amazon-adsystem|pubads|gpt_unit/i.test(
+          sig
+        )
+      ) {
+        return true;
+      }
+      if (origEl) {
         try {
-          if (sheet.cssRules && sheet.cssRules.length) {
-            var rulesText = [];
-            for (var j = 0; j < sheet.cssRules.length; j++) {
-              rulesText.push(sheet.cssRules[j].cssText);
+          var r = origEl.getBoundingClientRect();
+          if (r.width <= 4 && r.height <= 4) return true;
+        } catch (_rErr) {}
+      }
+      return false;
+    }
+
+    function unlockScrollAttrList(attrs) {
+      if (!Array.isArray(attrs)) return attrs;
+      return attrs.map(function (pair) {
+        if (!pair || pair[0] !== "style") return pair;
+        var cleanStyle = String(pair[1] || "").replace(
+          /overflow(-y)?\s*:\s*hidden\s*;?/gi,
+          ""
+        );
+        return [pair[0], cleanStyle];
+      });
+    }
+
+    var removedOverlay = false;
+
+    if (bodyClone && document.body) {
+      // Sincronizar imágenes visibles o ya cargadas sin saturar la red con cientos de imágenes fuera de pantalla
+      try {
+        var viewH = window.innerHeight || 800;
+        var origImgs = document.body.querySelectorAll("img");
+        var clonedImgs = bodyClone.querySelectorAll("img");
+        for (var m = 0; m < origImgs.length && m < clonedImgs.length; m++) {
+          try {
+            var oImg = origImgs[m];
+            var cImg = clonedImgs[m];
+            var imgRect = oImg.getBoundingClientRect();
+            var isNearViewport =
+              imgRect.width > 0 &&
+              imgRect.bottom >= -200 &&
+              imgRect.top <= viewH * 1.5;
+            var alreadyLoaded = oImg.complete && oImg.naturalWidth > 0;
+            if (isNearViewport || alreadyLoaded) {
+              cImg.setAttribute("loading", "eager");
+              cImg.setAttribute("decoding", "sync");
+            } else {
+              cImg.setAttribute("loading", "lazy");
+              cImg.setAttribute("decoding", "async");
             }
-            cssChunks.push(rulesText.join("\n"));
+            var attrSrc = cImg.getAttribute("src") || "";
+            var dataSrc =
+              cImg.getAttribute("data-src") ||
+              cImg.getAttribute("data-lazy-src") ||
+              cImg.getAttribute("data-original") ||
+              "";
+            var isPlaceholder =
+              !attrSrc ||
+              attrSrc.indexOf("data:image/svg") === 0 ||
+              attrSrc.indexOf("data:image/gif") === 0;
+            if (isPlaceholder && dataSrc) {
+              cImg.setAttribute("src", dataSrc);
+            } else if (alreadyLoaded && oImg.currentSrc && isPlaceholder) {
+              cImg.setAttribute("src", oImg.currentSrc);
+            }
+            var dataSrcset = cImg.getAttribute("data-srcset") || "";
+            if (!cImg.getAttribute("srcset") && dataSrcset) {
+              cImg.setAttribute("srcset", dataSrcset);
+            }
+          } catch (_imgItemErr) {}
+        }
+      } catch (_imgsErr) {}
+
+      // Sincronizar <style> dentro de body que usen CSSOM insertRule
+      try {
+        var origBodyStyles = document.body.querySelectorAll("style");
+        var clonedBodyStyles = bodyClone.querySelectorAll("style");
+        for (var bs = 0; bs < origBodyStyles.length && bs < clonedBodyStyles.length; bs++) {
+          syncStyleElementCssom(origBodyStyles[bs], clonedBodyStyles[bs]);
+        }
+      } catch (_bodyStylesErr) {}
+
+      // Preservar bitmaps de <canvas> no restringidos por CORS
+      try {
+        var origCanvases = document.body.querySelectorAll("canvas");
+        var clonedCanvases = bodyClone.querySelectorAll("canvas");
+        for (var cv = 0; cv < origCanvases.length && cv < clonedCanvases.length; cv++) {
+          try {
+            if (origCanvases[cv].width > 0 && origCanvases[cv].height > 0) {
+              var dataUrl = origCanvases[cv].toDataURL();
+              if (dataUrl) {
+                clonedCanvases[cv].setAttribute("data-llimphi-canvas-data", dataUrl);
+              }
+            }
+          } catch (_canvasErr) {}
+        }
+      } catch (_canvasesErr) {}
+
+      // Preservar posiciones de scroll interno, ancla visible y purgar overlays bloqueadores (fixed/modal/splash)
+      try {
+        var origAll = document.body.querySelectorAll("*");
+        var clonedAll = bodyClone.querySelectorAll("*");
+        var anchorOrigTop = null;
+        var vpW = window.innerWidth || 1280;
+        var vpH = window.innerHeight || 720;
+        var nodesToPurge = [];
+
+        for (var elIdx = 0; elIdx < origAll.length && elIdx < clonedAll.length; elIdx++) {
+          try {
+            var oNode = origAll[elIdx];
+            var st = oNode.scrollTop || 0;
+            var sl = oNode.scrollLeft || 0;
+            if (st > 0 || sl > 0) {
+              clonedAll[elIdx].setAttribute("data-llimphi-scroll", st + "," + sl);
+            }
+            var ar = null;
+            var acs = null;
+            if (oNode.tagName && !/^(SCRIPT|STYLE|LINK|META|SVG|PATH)$/.test(oNode.tagName)) {
+              acs = window.getComputedStyle(oNode);
+              if (acs.position === "fixed") {
+                ar = oNode.getBoundingClientRect();
+                var zVal = parseInt(acs.zIndex, 10) || 0;
+                var coversLargeArea = ar.width >= vpW * 0.55 && ar.height >= vpH * 0.4;
+                var hasMainContent = Boolean(oNode.querySelector("h1, main, article, header, nav"));
+                var shortText = String(oNode.textContent || "").trim().length < 350;
+                if (
+                  zVal >= 500 &&
+                  coversLargeArea &&
+                  !hasMainContent &&
+                  shortText &&
+                  oNode.tagName !== "HEADER" &&
+                  oNode.tagName !== "NAV"
+                ) {
+                  nodesToPurge.push(clonedAll[elIdx]);
+                  removedOverlay = true;
+                }
+              }
+            }
+            if (
+              anchorOrigTop === null &&
+              oNode.tagName &&
+              /^(H1|H2|H3|MAIN|ARTICLE|SECTION|HEADER)$/.test(oNode.tagName)
+            ) {
+              if (!ar) ar = oNode.getBoundingClientRect();
+              if (!acs) acs = window.getComputedStyle(oNode);
+              if (
+                ar.width > 40 &&
+                ar.height > 16 &&
+                ar.top >= 0 &&
+                ar.top < vpH * 0.7 &&
+                acs.position !== "fixed" &&
+                acs.display !== "none" &&
+                acs.visibility !== "hidden"
+              ) {
+                anchorOrigTop = ar.top;
+                clonedAll[elIdx].setAttribute("data-llimphi-anchor", String(Math.round(ar.top)));
+              }
+            }
+          } catch (_aErr) {}
+        }
+
+        for (var pi = nodesToPurge.length - 1; pi >= 0; pi--) {
+          try {
+            if (nodesToPurge[pi] && nodesToPurge[pi].parentNode) {
+              nodesToPurge[pi].parentNode.removeChild(nodesToPurge[pi]);
+            }
+          } catch (_pNodeErr) {}
+        }
+      } catch (_scrollScanErr) {}
+
+      // Eliminar capas publicitarias vacías, splash blockers y trackers conocidos sin tocar contenido real
+      try {
+        var adBlockSelectors =
+          "#intro-placement, [id^='google_ads_'], [id*='gpt_unit'], ins.adsbygoogle, [data-google-query-id], [id^='onetrust'], .fc-consent-root, [id^='taboola-'], [class*='bannerTopHeader'], [data-ad-slot]";
+        var adCandidates = bodyClone.querySelectorAll(adBlockSelectors);
+        for (var ai = adCandidates.length - 1; ai >= 0; ai--) {
+          var adEl = adCandidates[ai];
+          if (!adEl || !adEl.parentNode) continue;
+          if (adEl.querySelector("h1, main, article, header, nav, form")) continue;
+          adEl.parentNode.removeChild(adEl);
+          removedOverlay = true;
+        }
+      } catch (_adPurgeErr) {}
+
+      // Eliminar <iframe> publicitarios o invisibles; dejar stubs solo para iframes embebidos útiles (mapas/videos)
+      try {
+        var origIframes = document.body.querySelectorAll("iframe");
+        var clonedIframes = bodyClone.querySelectorAll("iframe");
+        for (var fi = clonedIframes.length - 1; fi >= 0; fi--) {
+          var cFrame = clonedIframes[fi];
+          var oFrame = origIframes[fi];
+          if (isAdIframe(oFrame, cFrame)) {
+            if (cFrame.parentNode) cFrame.parentNode.removeChild(cFrame);
             continue;
           }
-        } catch (_corsErr) {
-          // Hoja externa CORS: conservar como <link rel="stylesheet">
+          var stub = document.createElement("div");
+          stub.setAttribute("data-llimphi-iframe-stub", "1");
+          var fClass = cFrame.getAttribute("class");
+          if (fClass) stub.setAttribute("class", fClass);
+          var fId = cFrame.getAttribute("id");
+          if (fId) stub.setAttribute("id", fId);
+          var fStyle = cFrame.getAttribute("style") || "";
+          try {
+            if (oFrame) {
+              var fRect = oFrame.getBoundingClientRect();
+              if (fRect.width > 0 || fRect.height > 0) {
+                fStyle =
+                  "display:inline-block;width:" +
+                  Math.round(fRect.width) +
+                  "px;height:" +
+                  Math.round(fRect.height) +
+                  "px;" +
+                  fStyle;
+              }
+            }
+          } catch (_fRectErr) {}
+          if (fStyle) stub.setAttribute("style", fStyle);
+          if (cFrame.parentNode) {
+            cFrame.parentNode.replaceChild(stub, cFrame);
+          }
         }
-        if (sheet.href && !seenLinks[sheet.href]) {
-          seenLinks[sheet.href] = true;
-          externalLinks.push(sheet.href);
+      } catch (_iframeStubErr) {}
+
+      try {
+        var scripts = bodyClone.querySelectorAll("script, noscript, [data-llimphi-ui], meta[http-equiv]");
+        for (var k = 0; k < scripts.length; k++) {
+          scripts[k].remove();
         }
-      }
-    } catch (_e) {
-      // Continuar con copia de nodo básica
+      } catch (_scriptRemoveErr) {}
     }
 
-    var bodyClone = document.body ? document.body.cloneNode(true) : null;
+    var bodyHtml = "";
     if (bodyClone) {
-      var scripts = bodyClone.querySelectorAll("script, [data-llimphi-ui]");
-      for (var k = 0; k < scripts.length; k++) {
-        scripts[k].remove();
+      try {
+        bodyHtml = bodyClone.innerHTML;
+      } catch (_innerErr) {
+        bodyHtml = "";
       }
     }
 
-    return {
+    var htmlAttrs = collectElementAttrs(document.documentElement, false);
+    var bodyAttrs = collectElementAttrs(document.body, true);
+    var hasScrollablePage =
+      document.documentElement &&
+      document.documentElement.scrollHeight > (window.innerHeight || 720) * 1.4;
+    if (removedOverlay || hasScrollablePage) {
+      htmlAttrs = unlockScrollAttrList(htmlAttrs);
+      bodyAttrs = unlockScrollAttrList(bodyAttrs);
+    }
+
+    var snapshot = {
       url: window.location.href,
       baseHref: baseHref,
       title: document.title || hostname,
-      htmlClass: document.documentElement ? document.documentElement.className : "",
-      htmlStyle: document.documentElement ? document.documentElement.getAttribute("style") || "" : "",
-      htmlLang: document.documentElement ? document.documentElement.getAttribute("lang") || "" : "",
-      bodyClass: document.body ? document.body.className : "",
-      bodyStyle: document.body ? document.body.getAttribute("style") || "" : "",
-      bodyNodes: bodyClone ? Array.from(bodyClone.childNodes) : [],
-      cssText: cssChunks.join("\n\n"),
-      externalLinks: externalLinks,
+      scrollX: scrollX,
+      scrollY: scrollY,
+      htmlAttrs: htmlAttrs,
+      bodyAttrs: bodyAttrs,
+      headStyleDescriptors: headStyleDescriptors,
+      bodyHtml: bodyHtml,
     };
+    snapshot.snapshotHtml = buildSnapshotHtml(snapshot);
+    return snapshot;
   }
 
   Promise.all([
@@ -471,13 +957,17 @@
     fetchExtensionText("editor/css/frame.css").catch(function () {
       return "";
     }),
-    chrome.storage.local.get([
-      "llimphi_prefs",
-      "llimphi_sites",
-      siteStorageKey,
-      "llimphi_presets",
-      "llimphi_unsplash_key",
-    ]),
+    chrome.storage.local
+      .get([
+        "llimphi_prefs",
+        "llimphi_sites",
+        siteStorageKey,
+        "llimphi_presets",
+        "llimphi_unsplash_key",
+      ])
+      .catch(function () {
+        return {};
+      }),
   ])
     .then(function (results) {
       var editorHtml = results[0];
@@ -559,82 +1049,281 @@
 
       var iframeNode = document.getElementById("iframe");
       var iframeInitialized = false;
+      var hydratingStarted = false;
       var isUsingSnapshot = false;
       var initializedUrl = "";
-      var interactiveTimer = null;
-      var readyPollTimer = null;
-      var maxWaitTimer = null;
-
-      function clearLoadWatchers() {
-        clearTimeout(interactiveTimer);
-        clearInterval(readyPollTimer);
-        clearTimeout(maxWaitTimer);
-      }
 
       function normalizeUrlForCompare(urlStr) {
         return String(urlStr || "").split("#")[0];
       }
 
+      function restoreScrollPositions(doc) {
+        if (!doc) return;
+        try {
+          if (doc.defaultView) {
+            doc.defaultView.scrollTo(pageSnapshot.scrollX || 0, pageSnapshot.scrollY || 0);
+          }
+          // Solo ajustar por ancla cuando el usuario estaba desplazado; si estaba en y=0, no saltar hacia abajo
+          if (pageSnapshot.scrollY > 8) {
+            var anchorEl = doc.querySelector("[data-llimphi-anchor]");
+            if (anchorEl && doc.defaultView) {
+              var expectedTop = parseFloat(anchorEl.getAttribute("data-llimphi-anchor"));
+              var currentTop = anchorEl.getBoundingClientRect().top;
+              var diff = currentTop - expectedTop;
+              var maxDelta = Math.max(120, doc.defaultView.innerHeight || 600);
+              if (!isNaN(expectedTop) && Math.abs(diff) > 4 && Math.abs(diff) <= maxDelta) {
+                doc.defaultView.scrollBy(0, diff);
+              }
+            }
+          }
+        } catch (_sErr) {}
+        try {
+          var scrollMarked = doc.querySelectorAll("[data-llimphi-scroll]");
+          for (var i = 0; i < scrollMarked.length; i++) {
+            var el = scrollMarked[i];
+            var parts = String(el.getAttribute("data-llimphi-scroll") || "").split(",");
+            if (parts.length === 2) {
+              el.scrollTop = parseFloat(parts[0]) || 0;
+              el.scrollLeft = parseFloat(parts[1]) || 0;
+            }
+          }
+        } catch (_scErr) {}
+      }
+
+      function drawSnapshotCanvases(doc) {
+        if (!doc || !doc.body) return;
+        try {
+          var canvasNodes = doc.body.querySelectorAll("canvas[data-llimphi-canvas-data]");
+          for (var cIdx = 0; cIdx < canvasNodes.length; cIdx++) {
+            (function (canvasEl) {
+              var dataUrl = canvasEl.getAttribute("data-llimphi-canvas-data");
+              canvasEl.removeAttribute("data-llimphi-canvas-data");
+              if (!dataUrl) return;
+              var img = new Image();
+              img.onload = function () {
+                try {
+                  var ctx2d = canvasEl.getContext("2d");
+                  if (ctx2d) ctx2d.drawImage(img, 0, 0);
+                } catch (_e) {}
+              };
+              img.src = dataUrl;
+            })(canvasNodes[cIdx]);
+          }
+        } catch (_cvErr) {}
+      }
+
+      function allHeadLinksSettled(doc) {
+        if (!doc || !doc.head) return true;
+        try {
+          var links = doc.head.querySelectorAll("link[rel~='stylesheet']");
+          for (var i = 0; i < links.length; i++) {
+            if (!links[i].sheet) return false;
+          }
+          return true;
+        } catch (_lErr) {
+          return true;
+        }
+      }
+
+      function populateDocDirectly(doc) {
+        if (!doc) return Promise.reject(new Error("Iframe document unavailable"));
+        var html = pageSnapshot.snapshotHtml || buildSnapshotHtml(pageSnapshot);
+        doc.open();
+        doc.write(html);
+        doc.close();
+
+        var pendingStyles = [];
+        try {
+          var links = doc.head ? doc.head.querySelectorAll("link[rel~='stylesheet']") : [];
+          for (var i = 0; i < links.length; i++) {
+            (function (extLink) {
+              if (extLink.sheet) return;
+              pendingStyles.push(
+                new Promise(function (resolve) {
+                  var done = false;
+                  var finish = function () {
+                    if (done) return;
+                    done = true;
+                    resolve();
+                  };
+                  extLink.addEventListener("load", finish, { once: true });
+                  extLink.addEventListener("error", finish, { once: true });
+                  setTimeout(finish, 750);
+                })
+              );
+            })(links[i]);
+          }
+        } catch (_pErr) {}
+
+        var waitCss = pendingStyles.length
+          ? Promise.race([
+              Promise.all(pendingStyles),
+              new Promise(function (resolve) {
+                setTimeout(resolve, 750);
+              }),
+            ])
+          : Promise.resolve();
+
+        return waitCss.then(function () {
+          drawSnapshotCanvases(doc);
+          restoreScrollPositions(doc);
+          initializeEditorInIframe(doc, pageSnapshot.url);
+        });
+      }
+
       function hydrateIframeFromSnapshot() {
-        if (iframeInitialized) return;
-        clearLoadWatchers();
+        if (iframeInitialized || hydratingStarted) return Promise.resolve();
+        hydratingStarted = true;
         isUsingSnapshot = true;
 
         var fresh = document.createElement("iframe");
         fresh.id = "iframe";
         fresh.className = "yellow_pencil_iframe";
         fresh.tabIndex = -1;
-        iframeNode.replaceWith(fresh);
+
+        var snapshotHtml = pageSnapshot.snapshotHtml || buildSnapshotHtml(pageSnapshot);
+        if (iframeNode && iframeNode.parentNode) {
+          iframeNode.replaceWith(fresh);
+        } else {
+          document.body.appendChild(fresh);
+        }
         iframeNode = fresh;
 
-        var doc = iframeNode.contentDocument || (iframeNode.contentWindow && iframeNode.contentWindow.document);
-        if (!doc) return;
-
-        doc.open();
-        doc.write("<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body></body></html>");
-        doc.close();
-
-        if (pageSnapshot.htmlClass) doc.documentElement.className = pageSnapshot.htmlClass;
-        if (pageSnapshot.htmlStyle) doc.documentElement.setAttribute("style", pageSnapshot.htmlStyle);
-        if (pageSnapshot.htmlLang) doc.documentElement.setAttribute("lang", pageSnapshot.htmlLang);
-        if (pageSnapshot.title) doc.title = pageSnapshot.title;
-
-        var baseEl = doc.createElement("base");
-        baseEl.href = pageSnapshot.baseHref;
-        doc.head.appendChild(baseEl);
-
-        for (var i = 0; i < pageSnapshot.externalLinks.length; i++) {
-          var extLink = doc.createElement("link");
-          extLink.rel = "stylesheet";
-          extLink.href = pageSnapshot.externalLinks[i];
-          doc.head.appendChild(extLink);
+        if (!("srcdoc" in iframeNode)) {
+          return populateDocDirectly(
+            iframeNode.contentDocument ||
+              (iframeNode.contentWindow && iframeNode.contentWindow.document)
+          );
         }
 
-        if (pageSnapshot.cssText) {
-          var snapStyle = doc.createElement("style");
-          snapStyle.setAttribute("data-llimphi-snapshot", "true");
-          snapStyle.textContent = pageSnapshot.cssText;
-          doc.head.appendChild(snapStyle);
-        }
+        return new Promise(function (resolve, reject) {
+          var settled = false;
+          var pollTimer = null;
+          var fallbackTimer = null;
+          var loadedViaEvent = false;
+          var startTime = Date.now();
 
-        if (pageSnapshot.bodyClass) doc.body.className = pageSnapshot.bodyClass;
-        if (pageSnapshot.bodyStyle) doc.body.setAttribute("style", pageSnapshot.bodyStyle);
+          function cleanupTimers() {
+            if (pollTimer) {
+              clearInterval(pollTimer);
+              pollTimer = null;
+            }
+            if (fallbackTimer) {
+              clearTimeout(fallbackTimer);
+              fallbackTimer = null;
+            }
+            iframeNode.removeEventListener("load", onIframeLoad);
+          }
 
-        for (var k = 0; k < pageSnapshot.bodyNodes.length; k++) {
-          doc.body.appendChild(doc.importNode(pageSnapshot.bodyNodes[k], true));
-        }
+          function finalizeDoc(doc) {
+            if (settled) return;
+            settled = true;
+            cleanupTimers();
+            try {
+              drawSnapshotCanvases(doc);
+              restoreScrollPositions(doc);
+              if (doc.defaultView && !loadedViaEvent) {
+                doc.defaultView.addEventListener(
+                  "load",
+                  function () {
+                    restoreScrollPositions(doc);
+                  },
+                  { once: true }
+                );
+              }
+              initializeEditorInIframe(doc, pageSnapshot.url);
+              resolve();
+            } catch (initErr) {
+              reject(initErr);
+            }
+          }
 
-        initializeEditorInIframe(doc, "about:blank");
+          function isSrcdocReady(doc, allowIncompleteLinks) {
+            if (!doc || !doc.body || !doc.head) return false;
+            var href = "";
+            try {
+              href = doc.location ? doc.location.href : "";
+            } catch (_e) {}
+            if (href !== "about:srcdoc") return false;
+            if (doc.readyState === "loading") return false;
+            if (doc.readyState === "complete") return true;
+            return allowIncompleteLinks || allHeadLinksSettled(doc);
+          }
+
+          function onIframeLoad() {
+            var doc = null;
+            try {
+              doc =
+                iframeNode.contentDocument ||
+                (iframeNode.contentWindow && iframeNode.contentWindow.document);
+            } catch (_e) {}
+            if (!doc || !doc.body || !doc.head) return;
+            var href = "";
+            try {
+              href = doc.location ? doc.location.href : "";
+            } catch (_hErr) {}
+            // En Firefox, el about:blank inicial puede disparar load antes de que srcdoc haga commit
+            if (href !== "about:srcdoc") return;
+            loadedViaEvent = true;
+            finalizeDoc(doc);
+          }
+
+          iframeNode.addEventListener("load", onIframeLoad);
+
+          try {
+            iframeNode.srcdoc = snapshotHtml;
+          } catch (_srcdocAssignErr) {
+            cleanupTimers();
+            populateDocDirectly(
+              iframeNode.contentDocument ||
+                (iframeNode.contentWindow && iframeNode.contentWindow.document)
+            ).then(resolve, reject);
+            return;
+          }
+
+          pollTimer = setInterval(function () {
+            if (settled) return;
+            var elapsed = Date.now() - startTime;
+            var doc = null;
+            try {
+              doc =
+                iframeNode.contentDocument ||
+                (iframeNode.contentWindow && iframeNode.contentWindow.document);
+            } catch (_e) {}
+            if (isSrcdocReady(doc, elapsed >= 900)) {
+              finalizeDoc(doc);
+            }
+          }, 25);
+
+          fallbackTimer = setTimeout(function () {
+            if (settled) return;
+            var doc = null;
+            try {
+              doc =
+                iframeNode.contentDocument ||
+                (iframeNode.contentWindow && iframeNode.contentWindow.document);
+            } catch (_e) {}
+            if (isSrcdocReady(doc, true)) {
+              finalizeDoc(doc);
+              return;
+            }
+            settled = true;
+            cleanupTimers();
+            populateDocDirectly(doc).then(resolve, reject);
+          }, 1200);
+        });
       }
 
       function initializeEditorInIframe(iframeDoc, currentUrl) {
         if (iframeInitialized) return;
         iframeInitialized = true;
         initializedUrl = normalizeUrlForCompare(currentUrl);
-        clearLoadWatchers();
 
-        var iframeHead = iframeDoc.head;
+        var iframeHead = iframeDoc.head || iframeDoc.documentElement;
         var iframeBody = iframeDoc.body;
+        if (!iframeHead || !iframeBody) {
+          throw new Error("El documento del iframe no tiene head/body disponible.");
+        }
 
         var editorData = document.querySelector("#llimphi-iframe-data");
         if (editorData !== null) {
@@ -642,14 +1331,24 @@
           var dataParser = new DOMParser();
           var parsedDoc = dataParser.parseFromString(parsedStr, "text/html");
 
-          Array.from(parsedDoc.head.childNodes).forEach(function (node) {
-            iframeHead.appendChild(iframeDoc.importNode(node, true));
-          });
-          Array.from(parsedDoc.body.childNodes).forEach(function (node) {
-            iframeHead.appendChild(iframeDoc.importNode(node, true));
-          });
+          if (parsedDoc.head) {
+            Array.from(parsedDoc.head.childNodes).forEach(function (node) {
+              try {
+                iframeHead.appendChild(iframeDoc.importNode(node, true));
+              } catch (_importHeadErr) {}
+            });
+          }
+          if (parsedDoc.body) {
+            Array.from(parsedDoc.body.childNodes).forEach(function (node) {
+              try {
+                iframeHead.appendChild(iframeDoc.importNode(node, true));
+              } catch (_importBodyErr) {}
+            });
+          }
 
-          document.body.removeChild(editorData);
+          if (editorData.parentNode) {
+            editorData.parentNode.removeChild(editorData);
+          }
 
           var animData = iframeHead.querySelector("#wyp-animate-data");
           if (animData) {
@@ -659,7 +1358,9 @@
               newAnimDiv.appendChild(animData.firstChild);
             }
             iframeBody.appendChild(newAnimDiv);
-            animData.parentNode.removeChild(animData);
+            if (animData.parentNode) {
+              animData.parentNode.removeChild(animData);
+            }
           }
         }
 
@@ -683,17 +1384,34 @@
           }
 
           setTimeout(function () {
-            var addClasses = ["yp-llimphi", "llimphi-ready", "wyp-b-mode"];
-            for (var i = 0; i < addClasses.length; i++) {
-              document.body.classList.add(addClasses[i]);
-              iframeBody.classList.add(addClasses[i]);
+            try {
+              var addClasses = ["yp-llimphi", "llimphi-ready", "wyp-b-mode"];
+              for (var i = 0; i < addClasses.length; i++) {
+                document.body.classList.add(addClasses[i]);
+                iframeBody.classList.add(addClasses[i]);
+              }
+
+              var loaderOverlay = document.querySelector(".wyp-iframe-loader");
+              if (loaderOverlay) loaderOverlay.style.display = "none";
+
+              restoreScrollPositions(iframeDoc);
+              var markedClean = iframeDoc.querySelectorAll("[data-llimphi-scroll], [data-llimphi-anchor]");
+              for (var ms = 0; ms < markedClean.length; ms++) {
+                markedClean[ms].removeAttribute("data-llimphi-scroll");
+                markedClean[ms].removeAttribute("data-llimphi-anchor");
+              }
+
+              try {
+                iframeNode.focus({ preventScroll: true });
+              } catch (_focusErr) {
+                iframeNode.focus();
+              }
+            } catch (startErr) {
+              console.error("[Llimphi] Error iniciando vista del editor:", startErr);
+              var errLoader = document.querySelector(".wyp-iframe-loader");
+              if (errLoader) errLoader.style.display = "none";
             }
-
-            var loaderOverlay = document.querySelector(".wyp-iframe-loader");
-            if (loaderOverlay) loaderOverlay.style.display = "none";
-
-            iframeNode.focus();
-          }, 120);
+          }, 90);
         }
 
         chrome.runtime
@@ -714,85 +1432,15 @@
           });
       }
 
-      function checkIframeReady(fromLoadEvent) {
-        if (iframeInitialized) {
-          if (fromLoadEvent && !isUsingSnapshot) {
-            try {
-              var nextHref = normalizeUrlForCompare(iframeNode.contentWindow.location.href);
-              if (nextHref && nextHref !== "about:blank" && nextHref !== initializedUrl) {
-                alert(
-                  "La página fue redirigida. Abre la página de destino directamente para continuar editando."
-                );
-                window.location.href = iframeNode.contentWindow.location.href;
-              }
-            } catch (_e) {
-              // Ignorar navegación bloqueada posterior
-            }
-          }
-          return;
-        }
-
-        var iframeURL = "";
-        var iframeDoc = null;
-        try {
-          iframeURL = iframeNode.contentWindow.location.href;
-          iframeDoc = iframeNode.contentWindow.document || iframeNode.contentDocument;
-        } catch (_err) {
-          // Sitio bloqueado por X-Frame-Options / CSP frame-ancestors -> snapshot instantáneo
-          hydrateIframeFromSnapshot();
-          return;
-        }
-
-        if (!iframeURL || iframeURL === "about:blank") return;
-        if (
-          iframeURL.indexOf("chrome-error://") === 0 ||
-          iframeURL.indexOf("about:neterror") === 0
-        ) {
-          hydrateIframeFromSnapshot();
-          return;
-        }
-
-        if (!iframeDoc || !iframeDoc.head || !iframeDoc.body) return;
-
-        if (iframeDoc.readyState === "complete" || fromLoadEvent) {
-          initializeEditorInIframe(iframeDoc, iframeURL);
-          return;
-        }
-
-        if (
-          iframeDoc.readyState === "interactive" &&
-          iframeDoc.body.childNodes.length > 0 &&
-          !interactiveTimer
-        ) {
-          // No bloquear 20s esperando trackers/anuncios: dar ~250ms tras interactive para estilos
-          interactiveTimer = setTimeout(function () {
-            if (!iframeInitialized) {
-              initializeEditorInIframe(iframeDoc, iframeURL);
-            }
-          }, 250);
-        }
-      }
-
-      iframeNode.addEventListener("load", function () {
-        checkIframeReady(true);
-      });
-
-      wyp_load_note("Cargando página", 35);
-      iframeNode.src = pageSnapshot.url;
-
-      readyPollTimer = setInterval(function () {
-        checkIframeReady(false);
-      }, 45);
-
-      // Máximo 2.5s esperando carga en red antes de usar snapshot instantáneo
-      maxWaitTimer = setTimeout(function () {
-        if (!iframeInitialized) {
-          hydrateIframeFromSnapshot();
-        }
-      }, 2500);
+      wyp_load_note("Preparando la página actual", 45);
+      // Preservar fielmente la página exacta tal como la está viendo el usuario (scroll, anuncios cerrados, estilos y estado)
+      return hydrateIframeFromSnapshot();
     })
     .catch(function (error) {
       console.error("[Llimphi] Error cargando editor.html:", error);
       alert("Error al cargar la interfaz del editor.");
+      if (document.querySelector(".wyp-iframe-loader")) {
+        window.location.reload();
+      }
     });
 })();

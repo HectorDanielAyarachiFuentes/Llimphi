@@ -36,7 +36,15 @@
     "storage"
   ],
   "host_permissions": [
-    "https://api.unsplash.com/*"
+    "https://api.openverse.org/*",
+    "https://commons.wikimedia.org/*",
+    "https://upload.wikimedia.org/*",
+    "https://thumb.wikimedia.org/*",
+    "https://live.staticflickr.com/*",
+    "https://picsum.photos/*",
+    "https://fastly.picsum.photos/*",
+    "https://api.unsplash.com/*",
+    "https://images.unsplash.com/*"
   ],
   "optional_host_permissions": [
     "http://*/*",
@@ -51,7 +59,7 @@
     }
   },
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' https://api.unsplash.com https://fonts.googleapis.com https://fonts.gstatic.com; img-src 'self' data: https://images.unsplash.com;"
+    "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' https:; img-src 'self' data: blob: https:;"
   },
   "background": {
     "service_worker": "background.js",

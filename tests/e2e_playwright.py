@@ -14,6 +14,9 @@ TEST_PAGE_HTML = """<!DOCTYPE html>
 <head>
   <meta charset="UTF-8">
   <title>Página de prueba Llimphi</title>
+  <style media="print">
+    header, #hero, .card-wrap { display: none !important; }
+  </style>
   <style>
     :root {
       --brand-primary: #8b3dff;
@@ -24,6 +27,7 @@ TEST_PAGE_HTML = """<!DOCTYPE html>
       padding: 40px;
       background: var(--surface-bg);
       font-family: Inter, system-ui, sans-serif;
+      min-height: 1800px;
     }
     .hero-title {
       color: #94a3b8;
@@ -49,6 +53,9 @@ TEST_PAGE_HTML = """<!DOCTYPE html>
   </style>
 </head>
 <body>
+  <div id="intro-placement" style="position:fixed;inset:0;z-index:9999999;background:#ffffff;pointer-events:none;">Capa bloqueadora</div>
+  <header id="site-hdr" style="height:56px;margin-bottom:16px;">Encabezado del sitio</header>
+  <div id="dismissible-ad" style="height:120px;background:#fef3c7;">Anuncio inicial</div>
   <section class="card-wrap" id="card-wrap">
     <h1 class="hero-title" id="hero">Título con bajo contraste</h1>
     <p id="subcopy">Texto secundario para probar edición directa.</p>
@@ -57,6 +64,11 @@ TEST_PAGE_HTML = """<!DOCTYPE html>
 </body>
 </html>
 """
+
+CSP_PAGE_HTML = TEST_PAGE_HTML.replace(
+    "<header id=\"site-hdr\"",
+    "<div class=\"bannerTopHeader\" style=\"height:200px;background:#ebebeb;\">Banner ad</div><header id=\"site-hdr\"",
+)
 
 SLOW_SUBRESOURCE_HTML = TEST_PAGE_HTML.replace(
     "</body>",
@@ -74,12 +86,35 @@ class SimpleTestHandler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             return
 
+        if self.path == "/stock-sample.png":
+            import base64
+            png_bytes = base64.b64decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7+8kUAAAAASUVORK5CYII="
+            )
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(png_bytes)))
+            self.end_headers()
+            self.wfile.write(png_bytes)
+            return
+
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         if self.path.startswith("/blocked"):
             self.send_header("X-Frame-Options", "DENY")
+        if self.path.startswith("/csp"):
+            self.send_header(
+                "Content-Security-Policy",
+                "img-src 'self' data: blob:; style-src 'self' 'unsafe-inline';",
+            )
         self.end_headers()
-        body = SLOW_SUBRESOURCE_HTML if self.path.startswith("/slow") else TEST_PAGE_HTML
+        body = (
+            SLOW_SUBRESOURCE_HTML
+            if self.path.startswith("/slow")
+            else CSP_PAGE_HTML
+            if self.path.startswith("/csp")
+            else TEST_PAGE_HTML
+        )
         self.wfile.write(body.encode("utf-8"))
 
     def log_message(self, format, *args):
@@ -96,6 +131,11 @@ def stage_test_extension(dst_dir: pathlib.Path):
     manifest["host_permissions"] = list(
         dict.fromkeys([*manifest.get("host_permissions", []), "http://127.0.0.1/*"])
     )
+    csp = manifest.get("content_security_policy", {})
+    if isinstance(csp, dict) and isinstance(csp.get("extension_pages"), str):
+        csp["extension_pages"] = csp["extension_pages"].replace(
+            "connect-src 'self'", "connect-src 'self' http://127.0.0.1:*"
+        )
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
 
@@ -152,6 +192,13 @@ def main():
                     page.on("pageerror", lambda err: page_errors.append(str(err)))
                     test_url = f"http://127.0.0.1:{port}/index.html"
                     page.goto(test_url, wait_until="domcontentloaded")
+                    # Simular usuario que cierra anuncio y hace scroll antes de abrir el editor
+                    page.evaluate("""() => {
+                        const ad = document.getElementById('dismissible-ad');
+                        if (ad) ad.remove();
+                        window.scrollTo(0, 90);
+                    }""")
+                    time.sleep(0.1)
 
                     sw.evaluate(
                         """async (targetUrl) => {
@@ -169,6 +216,29 @@ def main():
                     page.locator(".editor-leftbar").wait_for(state="visible", timeout=8000)
                     assert page.locator(".css-editor-btn").is_visible()
                     assert page.locator(".llimphi-text-edit-btn").count() == 0
+
+                    # Verificar preservación 1:1 del estado vivo (encabezado no roto por @media print, anuncio cerrado sigue ausente, scroll conservado)
+                    preserved = page.evaluate("""() => {
+                        const win = document.getElementById('iframe').contentWindow;
+                        const doc = win.document;
+                        return {
+                            scrollY: win.scrollY,
+                            adStillPresent: Boolean(doc.getElementById('dismissible-ad')),
+                            introStillPresent: Boolean(doc.getElementById('intro-placement')),
+                            hdrDisplay: getComputedStyle(doc.getElementById('site-hdr')).display,
+                            heroDisplay: getComputedStyle(doc.getElementById('hero')).display,
+                            heroLeft: doc.getElementById('hero').getBoundingClientRect().left,
+                            leftbarFixed: document.body.classList.contains('wyp-fix-leftbar'),
+                            iframeFullWidth: document.getElementById('iframe').getBoundingClientRect().width === window.innerWidth,
+                        };
+                    }""")
+                    assert not preserved["adStillPresent"], f"El anuncio cerrado volvió a aparecer: {preserved}"
+                    assert not preserved["introStillPresent"], f"El overlay #intro-placement debió limpiarse: {preserved}"
+                    assert preserved["hdrDisplay"] != "none", f"@media print rompió el encabezado: {preserved}"
+                    assert preserved["heroDisplay"] != "none", f"@media print ocultó el título: {preserved}"
+                    assert abs(preserved["scrollY"] - 90) <= 6, f"Se perdió el scroll original: {preserved}"
+                    assert preserved["leftbarFixed"] is False, f"Leftbar debe ser flotante por defecto para conservar 100% ancho real: {preserved}"
+                    assert preserved["iframeFullWidth"] is True, f"#iframe debe mantener ancho 100% real sin achicarse: {preserved}"
 
                     frame = page.frame_locator("#iframe")
                     frame.locator("#hero").click()
@@ -365,7 +435,76 @@ def main():
                     assert not blocked_errors, f"Errores JS en fallback X-Frame-Options: {blocked_errors}"
                     blocked_page.close()
 
-                    print(f"E2E_PLAYWRIGHT_PASS: Carga rápida ({elapsed_slow:.2f}s lenta / {elapsed_blocked:.2f}s DENY) + Interfaz original verificados en Chromium.")
+                    # 4. Prueba galería de imágenes bajo CSP estricta (sin congelar al 95%) y scrollY=0 estable
+                    img_server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), SimpleTestHandler)
+                    img_port = img_server.server_address[1]
+                    threading.Thread(target=img_server.serve_forever, daemon=True).start()
+                    try:
+                        sw.evaluate(
+                            """(imgPort) => {
+                                const origFetch = globalThis.fetch.bind(globalThis);
+                                globalThis.__llimphiOrigFetch = origFetch;
+                                globalThis.fetch = async (url, init) => {
+                                    if (String(url).includes("api.openverse.org")) {
+                                        return {
+                                            ok: true,
+                                            status: 200,
+                                            headers: new Headers({ "Content-Type": "application/json" }),
+                                            json: async () => ({
+                                                result_count: 1,
+                                                results: [
+                                                    {
+                                                        id: "e2e-stock-1",
+                                                        title: "Foto CSP Prueba",
+                                                        creator: "Tester",
+                                                        thumbnail: `http://127.0.0.1:${imgPort}/stock-sample.png`,
+                                                        url: `http://127.0.0.1:${imgPort}/stock-sample.png`,
+                                                    },
+                                                ],
+                                            }),
+                                        };
+                                    }
+                                    return origFetch(url, init);
+                                };
+                            }""",
+                            img_port,
+                        )
+                        csp_page = context.new_page()
+                        csp_url = f"http://127.0.0.1:{port}/csp.html"
+                        csp_page.goto(csp_url, wait_until="domcontentloaded")
+                        sw.evaluate(
+                            """async (targetUrl) => {
+                                const tabs = await chrome.tabs.query({ url: targetUrl });
+                                await chrome.scripting.executeScript({
+                                    target: { tabId: tabs[0].id },
+                                    files: ['starter.js'],
+                                });
+                            }""",
+                            csp_url,
+                        )
+                        csp_page.locator(".wyp-iframe-loader").wait_for(state="hidden", timeout=5000)
+                        csp_frame = csp_page.frame_locator("#iframe")
+                        assert csp_frame.locator("html").evaluate("() => window.scrollY") == 0, "scrollY=0 debe mantenerse arriba"
+                        assert csp_frame.locator(".bannerTopHeader").count() == 0, "bannerTopHeader vacío debió purgarse"
+                        csp_frame.locator("#card-wrap").click()
+                        time.sleep(0.25)
+                        csp_page.locator(".background-option > h3").click()
+                        csp_page.locator(".wyp-unsplash-btn").click()
+                        csp_page.locator(".wyp-unsplash-list > span img.wyp-stock-thumb.is-loaded").first.wait_for(
+                            state="visible", timeout=5000
+                        )
+                        csp_page.locator(".wyp-unsplash-list > span").first.click()
+                        csp_page.locator(".wyp-unsplash-list > span.active").first.wait_for(
+                            state="visible", timeout=5000
+                        )
+                        assert csp_page.locator(".wyp-unsplash-list > span.unsplash-img-loading").count() == 0
+                        applied_bg = csp_page.locator("#wyp-background-image").input_value()
+                        assert applied_bg.startswith("blob:") or applied_bg.startswith("http"), f"URL inesperada: {applied_bg}"
+                        csp_page.close()
+                    finally:
+                        img_server.shutdown()
+
+                    print(f"E2E_PLAYWRIGHT_PASS: Carga rápida ({elapsed_slow:.2f}s lenta / {elapsed_blocked:.2f}s DENY) + Galería stock CSP + Interfaz original verificados en Chromium.")
                 finally:
                     context.close()
     finally:

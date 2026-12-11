@@ -151,11 +151,16 @@
       config.hasCustomUnsplashKey = Boolean(key && String(key).trim());
       return sendRequest("SET_UNSPLASH_KEY", { key: key || "" });
     },
-    fetchUnsplash: function (query, page) {
-      return sendRequest("UNSPLASH_FETCH", {
+    fetchUnsplash: function (query, page, provider) {
+      var reqPayload = {
         query: query || "",
         page: page || 1,
-      });
+      };
+      if (provider) reqPayload.provider = provider;
+      return sendRequest("UNSPLASH_FETCH", reqPayload);
+    },
+    fetchImageData: function (url) {
+      return sendRequest("FETCH_IMAGE_DATA", { url: url || "" });
     },
     switchProfile: function (profileId) {
       return sendRequest("SWITCH_PROFILE", { profileId: profileId }).then(function (siteEntry) {
