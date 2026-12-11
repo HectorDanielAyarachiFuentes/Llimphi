@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Permiso de Auto-aplicación — Llimphi</title>
+  <link rel="stylesheet" href="permissions.css">
+</head>
+<body>
+  <main class="perm-card">
+    <header class="perm-head">
+      <img src="editor/icons/icon-32.png" alt="Llimphi" width="24" height="24">
+      <h1>Auto-aplicar estilos</h1>
+    </header>
+    <p class="perm-desc">
+      Para aplicar automáticamente tus reglas CSS al visitar <strong id="perm-host">este sitio</strong>,
+      el navegador requiere tu autorización expresa para ese dominio.
+    </p>
+    <p id="perm-status" class="perm-status" role="status"></p>
+    <div class="perm-actions">
+      <button type="button" id="perm-cancel" class="perm-btn perm-btn-ghost">Cancelar</button>
+      <button type="button" id="perm-grant" class="perm-btn perm-btn-primary">Autorizar y activar</button>
+    </div>
+  </main>
+  <script src="permissions.js"></script>
+</body>
+</html>

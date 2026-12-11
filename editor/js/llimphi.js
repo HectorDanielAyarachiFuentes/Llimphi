@@ -1879,9 +1879,16 @@
         function Me(e) {
                 if (!1 === window.leftBarSize && (window.leftBarSize = document.querySelector(".editor-leftbar").getBoundingClientRect()), "cursor" !==
                         window.ypData.inspector && window.ypData["wyp-met-dis"]) {
+                        var dragEng = window.__llimphiDragEngine;
                         var t = o(e.target),
-                                a = t.get(0),
-                                i = C(),
+                                a = t.get(0);
+                        if (dragEng && dragEng.isEditorOverlayNode(a)) return !1;
+                        var normA = dragEng ? dragEng.normalizeSelectableElement(a) : a;
+                        if (normA && normA !== a) {
+                                a = normA;
+                                t = o(a);
+                        }
+                        var i = C(),
                                 n = t.prop("tagName").toLowerCase();
                         if (t.hasClass("wyp-iframe-ph") && void 0 !== window.ypData["wyp-will-selected"] && (t = window.ypData["wyp-will-selected"]), !
                                 1 == window.setSelector && !1 == i && ("iframe" == n || "audio" == n || "video" == n) && !J(a)) {
@@ -1920,14 +1927,14 @@
                         if (null === t) return !1;
                         if (0 === t.length) return !1;
                         !1 === i && (void 0 !== _() && _().removeClass("wyp-selected"), window.ypData["data-clickable-select"] = void 0, window.ypData
-                                .get_selected_element = void 0, Gi.find(".wyp-selected-others").removeClass(".wyp-selected-others"), t.addClass(
+                                .get_selected_element = void 0, Gi.find(".wyp-selected-others").removeClass("wyp-selected-others wyp-multiple-selected"), t.addClass(
                                         "wyp-selected"), window.ypData.get_selected_element = t);
                         var k;
                         if (k = !1 === window.setSelector ? Ma(t, "default") : window.setSelector, e.stopPropagation(), e.preventDefault(), !1 === i) {
                                 var z = bi(k, !0, t),
                                         O = sn.general.find(".wyp-selected-tooltip");
                                 0 == O.length && sn.general.append(
-                                                "<div class='wyp-selected-tooltip'><div class='wyp-slct-tooltip'><span class='wyp-slct-menu'></span></div><small class='wyp-tooltip-small'></small></div>"
+                                                "<div class='wyp-selected-tooltip'><div class='wyp-slct-tooltip'><span class='wyp-slct-menu'></span></div><span class='wyp-move-handle' title='Arrastrar elemento seleccionado'></span><small class='wyp-tooltip-small'></small></div>"
                                                 ), sn.general.get(0).style.setProperty("--tooltip-selector", "\"" + o.trim(k) + "\""), sn.general.get(0)
                                         .style.setProperty("--tooltip-title", "\"" + z + "\"");
                                 var D = Pa(),
@@ -3093,7 +3100,7 @@
         }
 
         function kt() {
-                window.ypData["data-clickable-select"] = void 0, Qi.removeClass("wyp-con-slcd"), window.ypData.is_content_selected = !1, tn.removeClass(
+                window.drag && (window.drag.active = !1, window.drag.pending = !1, window.drag.hasMoved = !1, window.drag.item = null, window.drag.rafId && cancelAnimationFrame(window.drag.rafId), window.drag.rafId = 0), Qi.removeClass("wyp-dragging"), window.ypData.is_dragging = !1, Ji.find("#wyp-drag-style").remove(), Gi.find("[data-wyp-dragging]").removeAttr("data-wyp-dragging"), window.ypData["data-clickable-select"] = void 0, Qi.removeClass("wyp-con-slcd"), window.ypData.is_content_selected = !1, tn.removeClass(
                                 "wyp-non-logged-in-mode wyp-logged-in-mode wyp-flex-container wyp-flex-element wyp-grid-element wyp-element-list"), tn
                         .removeAttr("data-wyp-selector"), Ji.removeClass(
                                 "wyp-h-trfm wyp-selected-bottom wyp-full-width-selected wyp-ele-n-vis wyp-element-float yp-selector-hover yp-selector-focus yp-selector-link yp-selector-visited yp-selector-active yp-selector-checked yp-selector-disabled yp-selector-enabled yp-selector-invalid yp-selector-valid wyp-el-reing wyp-vis-edng wyp-vis-edng-x wyp-vis-edng-y"
@@ -4770,7 +4777,7 @@
                                         "wyp-selected-boxed-padding-left") || i.contains("wyp-selected-boxed-padding-top") || i.contains(
                                         "wyp-selected-boxed-padding-bottom") || i.contains("wyp-selected-boxed-padding-right") || i.contains(
                                         "wyp-zero-m-h") || i.contains("wyp-drw-bx") || i.contains("wyp-selected-bottom") || i.contains(
-                                        "wyp-fixed-tooltip")) && !/^(\s+)?(clearfix|clear|clr|clrfix)(\s+)?$/gi.test(i) && "none" != e.css("display") &&
+                                        "wyp-fixed-tooltip") || i.contains("wyp-move-handle") || i.contains("wyp-resize-corner")) && !/^(\s+)?(clearfix|clear|clr|clrfix)(\s+)?$/gi.test(i) && "none" != e.css("display") &&
                         "0" != e.css("opacity") && ("DIV" != t || !1 != i || !1 != a || "BODY" != n.prop("tagName"))
         }
 
@@ -5078,8 +5085,9 @@
                                                         "<div class='" + t + "-margin-left wyp-zero-m-w'>" + p + "</div>" : "<div class='" + t +
                                                         "-margin-left'>" + p + "</div>", q += "<div class='" + t + "-padding-left'>" + f +
                                                         "</div><div class='" + t + "-padding-top'>" + c + "</div><div class='" + t +
-                                                        "-padding-bottom'>" + m + "</div><div class='" + t + "-padding-right'>" + u + "</div>", sn
-                                                        .active.append(q)
+                                                        "<div class='" + t + "-padding-bottom'>" + m + "</div><div class='" + t + "-padding-right'>" + u + "</div>",
+                                                "wyp-selected-boxed" == t && (q += "<div class='wyp-resize-corner wyp-resize-corner-nw' data-dir='nw'></div><div class='wyp-resize-corner wyp-resize-corner-ne' data-dir='ne'></div><div class='wyp-resize-corner wyp-resize-corner-sw' data-dir='sw'></div><div class='wyp-resize-corner wyp-resize-corner-se' data-dir='se'></div>"),
+                                                sn.active.append(q)
                                         } else s && (sn.active.find("." + t + "-margin-top").text(r), sn.active.find("." + t + "-margin-right").text(l),
                                                 sn.active.find("." + t + "-margin-bottom").text(d), sn.active.find("." + t + "-margin-left")
                                                 .text(p), sn.active.find("." + t + "-padding-top").text(c), sn.active.find("." + t +
@@ -5090,7 +5098,7 @@
                                         if ($ += "." + t + "-bottom{top:" + N + "px !important;left:" + Y + "px !important;width:" + P +
                                                 "px !important;}", $ += "." + t + "-left{top:" + I + "px !important;left:" + Y +
                                                 "px !important;height:" + R + "px !important;}", $ += "." + t + "-right{top:" + I +
-                                                "px !important;left:" + V + "px !important;height:" + R + "px !important;}", s) {
+                                                "px !important;left:" + V + "px !important;height:" + R + "px !important;}", "wyp-selected-boxed" == t && ($ += ".wyp-resize-corner-nw{transform:translate3d(" + (Y - 4) + "px," + (I - 4) + "px,0) !important;}", $ += ".wyp-resize-corner-ne{transform:translate3d(" + (V - 3) + "px," + (I - 4) + "px,0) !important;}", $ += ".wyp-resize-corner-sw{transform:translate3d(" + (Y - 4) + "px," + (N - 4) + "px,0) !important;}", $ += ".wyp-resize-corner-se{transform:translate3d(" + (V - 3) + "px," + (N - 4) + "px,0) !important;}"), s) {
                                                 var G = parseFloat(I) - parseFloat(g),
                                                         K = parseFloat(Y) - parseFloat(y),
                                                         Q = N - parseFloat(b),
@@ -5644,7 +5652,12 @@
                         "block" == o(".interface-settings").css("display") && !1 == o(e.target).is(
                                 ".left-menu-btn,.left-menu-btn *,.interface-settings,.interface-settings *") && (o(".left-menu-btn").toggleClass(
                                 "yhover"), o(".interface-settings").hide());
+                if (window.ypData["wyp-just-dragged"]) {
+                        window.ypData["wyp-just-dragged"] = !1;
+                        return "cursor" === window.ypData.inspector ? void 0 : (e.stopPropagation(), e.preventDefault(), !1);
+                }
                 var t = o(e.target);
+                if (t.hasClass("wyp-move-handle") || 0 < t.closest(".wyp-move-handle").length) return e.stopPropagation(), e.preventDefault(), !1;
                 if (window.ypData["wyp-control-key-down"] && t.hasClass("wyp-selected-others") && 0 < _a().split(",").length) {
                         var a = _a();
                         t.removeClass("wyp-selected-others");
@@ -5661,8 +5674,13 @@
                         if (window.ypData["wyp-element-resized"] || window.ypData["resize-time-delay"]) return window.ypData["wyp-element-resized"] =
                                 void 0, window.ypData["resize-time-delay"] = void 0, !1;
                         if (!0 === C() && window.ypData.editor_context_menu_open) return _().contextMenu("hide"), !1;
+                        var dragEng = window.__llimphiDragEngine;
                         var r = o(e.target),
                                 l, d;
+                        var normClickEl = dragEng ? dragEng.normalizeSelectableElement(r.get(0)) : r.get(0);
+                        if (normClickEl && normClickEl !== r.get(0)) {
+                                r = o(normClickEl);
+                        }
                         if ((void 0 === e.which || 1 == e.which) && !0 === C()) {
                                 if (r.hasClass("wyp-slct-menu")) {
                                         if (d = r.get(0), J(d)) return !1;
@@ -5677,32 +5695,43 @@
                                 }
                                 if (r.hasClass("wyp-selected-tooltip")) return fe(), !1;
                                 if (0 < r.parent().length && r.parent().hasClass("wyp-selected-tooltip")) return fe(), !1;
-                                if (r.is("[class*=wyp-selected-boxed-margin-],[class*=wyp-selected-boxed-padding-]")) return clearTimeout(window
+                                if (r.is("[class*=wyp-selected-boxed-margin-],[class*=wyp-selected-boxed-padding-],.wyp-resize-corner")) return clearTimeout(window
                                         .visualEditDelay), !1
                         }
+                        if (dragEng && dragEng.isEditorOverlayNode(r.get(0))) return !1;
+                        if ("HTML" === (r.prop("tagName") || "").toUpperCase()) {
+                                return C() && At(), !1;
+                        }
                         if (1 == e.which || void 0 === e.which)
-                                if (!1 === r.hasClass("wyp-selected") && window.ypData["wyp-rcnt-hvr-el"] && window.ypData["wyp-rcnt-hvr-el"].is(r)) {
-                                        if (!0 === C() && 1 != r.parents(".wyp-selected").length) {
-                                                if (S() && !1 === z()) return k({
-                                                        title: qi.closeAnim,
-                                                        showCancelButton: !0,
-                                                        confirmButtonText: "Close"
-                                                }, function() {
-                                                        ae(!0)
-                                                }), !1;
-                                                if (C() && window.ypData["wyp-control-key-down"]) {
-                                                        if (!1 === r.hasClass("wyp-selected-others-box")) {
-                                                                var u = _a(),
-                                                                        m = Ma(r, "sharp");
-                                                                sn.other.find(".wyp-selected-others-multiple-box").remove(), Gi.find(
-                                                                                ".wyp-multiple-selected").addClass("wyp-selected-others").removeClass(
-                                                                                "wyp-multiple-selected"), L(u + "," + m), Q(u + "," + m, _(), !0), r
-                                                                        .blur()
-                                                        }
-                                                        return !1
+                                if (!1 === r.hasClass("wyp-selected")) {
+                                        if (C() && S() && !1 === z()) return k({
+                                                title: qi.closeAnim,
+                                                showCancelButton: !0,
+                                                confirmButtonText: "Close"
+                                        }, function() {
+                                                ae(!0)
+                                        }), !1;
+                                        if (C() && window.ypData["wyp-control-key-down"] && 0 === r.parents(".wyp-selected").length) {
+                                                if (!1 === r.hasClass("wyp-selected-others-box")) {
+                                                        var u = _a(),
+                                                                m = Ma(r, "sharp");
+                                                        sn.other.find(".wyp-selected-others-multiple-box").remove(), Gi.find(
+                                                                        ".wyp-multiple-selected").addClass("wyp-selected-others").removeClass(
+                                                                        "wyp-multiple-selected"), L(u + "," + m), Q(u + "," + m, _(), !0), r
+                                                                .blur()
                                                 }
-                                                At(), window.mouseoverTrigger = !0, o(e.target).trigger("fakeOver"), window.mouseoverTrigger = !1
+                                                return !1
                                         }
+                                        C() && (At(), window.ypData["data-clickable-select"] = void 0);
+                                        window.mouseoverTrigger = !0;
+                                        r.trigger("fakeOver");
+                                        window.mouseoverTrigger = !1;
+                                        window.visualResizingType = "width";
+                                        window.ResizeSelectedBorder = "right";
+                                        d = r.get(0);
+                                        if (J(d)) return !1;
+                                        window.mouseoverTrigger || Q(Ma(r, "default"), r, !1);
+                                        r.blur();
                                 } else if (!1 === C()) {
                                 if (window.visualResizingType = "width", window.ResizeSelectedBorder = "right", window.styleAttrBeforeChange = r.attr(
                                                 "style"), d = r.get(0), J(d)) return !1;
@@ -5718,17 +5747,38 @@
 
         function ri() {
                 if (Qi.hasClass("wyp-smart-guide-disabled")) return !1;
+                var dragEng = window.__llimphiDragEngine;
+                var scTop = parseFloat(Ji.scrollTop() + Ki.scrollTop());
+                var scLeft = parseFloat(Ji.scrollLeft() + Ki.scrollLeft());
+                var curSel = _();
+                var curSelEl = curSel && curSel.get(0);
+                var guideRects = [];
+                var parentRect = null;
+                if (curSelEl && curSelEl.parentElement && (!dragEng || !dragEng.isNonMovableTag(curSelEl.parentElement.tagName))) {
+                        var pr = Ra(curSelEl.parentElement);
+                        if (pr && pr.width > 0 && pr.height > 0) {
+                                parentRect = {
+                                        left: Math.round(pr.left + scLeft),
+                                        top: Math.round(pr.top + scTop),
+                                        width: Math.round(pr.width),
+                                        height: Math.round(pr.height)
+                                };
+                        }
+                }
                 for (var e = Ji.find(ui()).filter(":in-viewport"), t = 0; t < e.length; t++) {
                         var a = o(e[t]),
                                 n = a.get(0);
-                        if (!J(n)) {
+                        if (!J(n) && n !== curSelEl) {
+                                var isInsideSelected = curSelEl && (curSelEl.contains(n) || n.contains(curSelEl));
                                 var s = n.getBoundingClientRect().width,
                                         r = Ra(n);
-                                if (0 >= a.parents(".wyp-selected").length && 0 >= a.parents(".wyp-selected-others").length && "none" != a.css(
+                                if (!isInsideSelected && 0 >= a.parents(".wyp-selected").length && 0 >= a.parents(".wyp-selected-others").length && "none" != a.css(
                                                 "display") && "0" != a.css("opacity") && "hidden" != a.css("visibility") && 10 <= r.height) {
-                                        var l = Math.round(r.top + Ji.scrollTop() + Ki.scrollTop()),
-                                                d = Math.round(r.left + Ji.scrollLeft() + Ki.scrollLeft()),
-                                                p = Math.round(r.height);
+                                        var l = Math.round(r.top + scTop),
+                                                d = Math.round(r.left + scLeft),
+                                                p = Math.round(r.height),
+                                                w = Math.round(s);
+                                        guideRects.push({ left: d, top: l, width: w, height: p });
                                         0 >= Ji.find("[data-wyp-top=\"" + l + "\"][data-wyp-left=\"" + d + "\"][data-wyp-width=\"" + s +
                                                 "\"][data-wyp-height=\"" + p + "\"]").length && a.addClass("wyp-smrt-gd-el").attr(
                                                 "data-wyp-top", l).attr("data-wyp-left", d).attr("data-wyp-top-round", ci(l)).attr(
@@ -5737,7 +5787,18 @@
                                 }
                         }
                 }
-                sn.extra.append("<div class='wyp-x-distance-border'></div><div class='wyp-y-distance-border'></div>")
+                if (window.drag && dragEng) {
+                        var vWidth = o("#iframe").width() || Gi.width() || 0;
+                        var vHeight = o("#iframe").height() || Gi.height() || 0;
+                        window.drag.parentRect = parentRect;
+                        window.drag.guideCandidates = dragEng.collectGuideCandidates(guideRects, parentRect, {
+                                left: scLeft,
+                                top: scTop,
+                                width: vWidth,
+                                height: vHeight
+                        });
+                }
+                0 === sn.extra.find(".wyp-x-distance-border").length && sn.extra.append("<div class='wyp-x-distance-border'></div><div class='wyp-y-distance-border'></div>")
         }
 
         function li() {
@@ -6339,7 +6400,7 @@
                 "Los colores de fondo y texto deben cumplir los estándares de contraste WCAG para mantener legibilidad.", qi.line_spacing_ac =
                 "El interlineado debe estar entre 1 y 2 dependiendo del tamaño de fuente.", qi.font_size_ac =
                 "El tamaño de fuente debe ser de al menos 12px para facilitar la lectura.", window.plugin_classes_list =
-                "wyp-bg-layer-active|wyp-x-distance-border|wyp-y-distance-border|hv-in-bx|wyp-helper-tooltip|wyp-css-editor-disable|wyp-no-wf|wyp-ele-n-vis|wyp-iframe-ph|wyp-data-updated|wyp-inline-data|wyp-animating|wyp-scene-1|wyp-single-inspector-active|wyp-scene-2|wyp-scene-3|wyp-scene-4|wyp-scene-5|wyp-scene-6|wyp-ani-cre|wyp-animate-test-playing|yp-llimphi-demo-mode|llimphi-ready|yp_onscreen|yp_hover|yp_click|yp_focus|wyp-selected-others|wyp-multiple-selected|wyp-demo-link|wyp-live-editor-link|yp-llimphi|wyp-con-slcd|wyp-hid-bor-n|wyp-selector-editor-active|wyp-res-mod|wyp-met-dis|wyp-css-ed-act|wtfv|wyp-clean-look|wyp-h-trfm|wyp-selected|wyp-el-reing|context-menu-active|wyp-selectors-hide|wyp-control-key-down|wyp-selected-others-multiple-box|wyp-if-movleav|wyp-selected-boxed-top|wyp-selected-boxed-bottom|wyp-selected-boxed-left|wyp-selected-boxed-right|wyp-selected-boxed-margin-left|wyp-zero-m-w|wyp-animate-manager-active|wyp-wf-on|yp-selector-hover|wyp-size-handle|wyp-flexible-inspector-active|wyp-selected-boxed-margin-top|wyp-selected-boxed-margin-bottom|wyp-selected-boxed-margin-right|wyp-selected-boxed-padding-left|wyp-selected-boxed-padding-top|wyp-selected-boxed-padding-bottom|wyp-selected-boxed-padding-right|wyp-selected-tooltip|wyp-slct-tooltip|wyp-slct-menu|wyp-full-width-selected|wyp-zero-m-h|wyp-tooltip-small|wyp-selected-bottom|wyp-fixed-tooltip|wyp-tooltip-bttm-out|wyp-css-slctr-off";
+                "wyp-bg-layer-active|wyp-x-distance-border|wyp-y-distance-border|hv-in-bx|wyp-helper-tooltip|wyp-css-editor-disable|wyp-no-wf|wyp-ele-n-vis|wyp-iframe-ph|wyp-data-updated|wyp-inline-data|wyp-animating|wyp-scene-1|wyp-single-inspector-active|wyp-scene-2|wyp-scene-3|wyp-scene-4|wyp-scene-5|wyp-scene-6|wyp-ani-cre|wyp-animate-test-playing|yp-llimphi-demo-mode|llimphi-ready|yp_onscreen|yp_hover|yp_click|yp_focus|wyp-selected-others|wyp-multiple-selected|wyp-demo-link|wyp-live-editor-link|yp-llimphi|wyp-con-slcd|wyp-hid-bor-n|wyp-selector-editor-active|wyp-res-mod|wyp-met-dis|wyp-css-ed-act|wtfv|wyp-clean-look|wyp-h-trfm|wyp-selected|wyp-el-reing|context-menu-active|wyp-selectors-hide|wyp-control-key-down|wyp-selected-others-multiple-box|wyp-if-movleav|wyp-selected-boxed-top|wyp-selected-boxed-bottom|wyp-selected-boxed-left|wyp-selected-boxed-right|wyp-selected-boxed-margin-left|wyp-zero-m-w|wyp-animate-manager-active|wyp-wf-on|yp-selector-hover|wyp-size-handle|wyp-flexible-inspector-active|wyp-selected-boxed-margin-top|wyp-selected-boxed-margin-bottom|wyp-selected-boxed-margin-right|wyp-selected-boxed-padding-left|wyp-selected-boxed-padding-top|wyp-selected-boxed-padding-bottom|wyp-selected-boxed-padding-right|wyp-selected-tooltip|wyp-slct-tooltip|wyp-slct-menu|wyp-move-handle|wyp-resize-corner|wyp-resize-corner-nw|wyp-resize-corner-ne|wyp-resize-corner-sw|wyp-resize-corner-se|wyp-full-width-selected|wyp-zero-m-h|wyp-tooltip-small|wyp-selected-bottom|wyp-fixed-tooltip|wyp-tooltip-bttm-out|wyp-css-slctr-off";
         for (var $i = 0; 51 > $i; $i++) window.plugin_classes_list += "|wyp-pa-r" + $i;
         window.plugin_id_list =
                 "wyp-drw-bx|wyp-anim-scenes|anim-tester|wyp-animate-data|llimphi-canvas|llimphi-focus-canvas|llimphi-other-canvas|llimphi-extra-canvas",
@@ -6748,18 +6809,45 @@
                         n = t.keyCode || t.which,
                         s = !1,
                         d = !!t.shiftKey,
-                        p = !1,
+                        p = !!i.is("input,textarea,select,[contenteditable]"),
                         c;
-                if ((!0 === t.ctrlKey || !0 === t.metaKey) && (s = !0), ("input" == a || "textarea" == a) && (p = !0), 83 == n && !0 ===
+                if ((!0 === t.ctrlKey || !0 === t.metaKey) && (s = !0), ("input" == a || "textarea" == a || "select" == a) && (p = !0), 83 == n && !0 ===
                         s && !1 === d && (t.preventDefault(), o(".wyp-button.wyp-save-btn").trigger("click")), 46 == n && !1 === s && !
                         1 === p && !1 === d && (tt(null, "display", "none", ""), Mi(), setTimeout(function() {
                                 At(), sn.extra.find(".wyp-el-viewer").remove()
                         }, window.Yellow2Delay)), 27 == n && !1 === s && !1 === d) {
+                        if (z()) {
+                                t.preventDefault();
+                                "function" == typeof window.__llimphiCancelDrag && window.__llimphiCancelDrag();
+                                return !1;
+                        }
                         if (O() || D()) return !1;
                         if ("none" == o(".yellow-alert").css("display") || 0 === o(".yellow-alert").length) {
                                 if (Qi.hasClass("wyp-selector-editor-active")) return o("#wyp-selector-editor").val(""), ge(
                                         "#wyp-selector-editor"), !1
                         }
+                }
+                if (!1 === s && !1 === p && !0 === t.altKey && (38 == n || 40 == n) && C() && !1 === z()) {
+                        t.preventDefault();
+                        var curH = _();
+                        if (curH && 0 < curH.length) {
+                                var nextH = null;
+                                if (38 == n) {
+                                        var par = curH.parent();
+                                        if (0 < par.length && "HTML" != par.prop("tagName")) nextH = par;
+                                } else {
+                                        var ch = curH.children().filter(ui()).first();
+                                        if (0 < ch.length) nextH = ch;
+                                }
+                                if (nextH && 0 < nextH.length) {
+                                        At();
+                                        window.mouseoverTrigger = !0;
+                                        nextH.trigger("fakeOver");
+                                        window.mouseoverTrigger = !1;
+                                        Q(Ma(nextH, "default"), nextH, !1);
+                                }
+                        }
+                        return !1;
                 }
                 if (!1 === s && !1 === p && !0 === d && !1 == window.ypData["wyp-if-movleav"] && 37 != n && 38 != n && 39 != n && 40 !=
                         n && (clearTimeout(mn), mn = setTimeout(function() {
@@ -6769,37 +6857,38 @@
                                                 window.mouseoverTrigger = !0, window.ypData["wyp-rcnt-hvr-el"]
                                                 .trigger("fakeOver"), window.mouseoverTrigger = !1), window
                                         .ypData["wyp-rcnt-hvr-el"] = void 0)
-                        }, 200)), !1 === s && !1 === p && (38 == n || 40 == n || 37 == n || 39 == n) && C() && !1 === z() && !1 ==
-                        window.ypData["wyp-if-movleav"] && (t.preventDefault(), clearTimeout(window.KeymovingDelay), window
+                        }, 200)), !1 === s && !1 === p && !t.altKey && (38 == n || 40 == n || 37 == n || 39 == n) && C() && !1 === z() && (t.preventDefault(), clearTimeout(window.KeymovingDelay), window
                                 .KeymovingDelay = setTimeout(function() {
-                                        var e = _(),
-                                                a = parseInt(e.css("top")),
+                                        var e = _();
+                                        if (!e || !e.length) return !1;
+                                        var tagN = (e.prop("tagName") || "").toUpperCase();
+                                        if ("HTML" === tagN || "BODY" === tagN) return !1;
+                                        var a = parseInt(e.css("top")),
                                                 i = parseInt(e.css("left"));
                                         isNaN(a) && (a = 0), isNaN(i) && (i = 0);
-                                        var s = 1;
-                                        if (d && (s = 10), 38 == n ? a -= s : 40 == n && (a += s), 37 == n ? i -= s : 39 == n &&
-                                                (i += s), a += "px", i += "px", 38 == n || 40 == n) {
+                                        var step = d ? 10 : 1;
+                                        38 == n ? a -= step : 40 == n && (a += step), 37 == n ? i -= step : 39 == n && (i += step);
+                                        a += "px", i += "px";
+                                        if (38 == n || 40 == n) {
                                                 tt(null, "top", a, "");
-                                                var p = parseInt(e.css("bottom"));
-                                                isNaN(p) && (p = 0), 0 !== parseFloat(a) + parseFloat(p) && tt(null, "bottom",
-                                                        "auto", "")
+                                                var bot = parseInt(e.css("bottom"));
+                                                isNaN(bot) && (bot = 0), 0 !== parseFloat(a) + parseFloat(bot) && tt(null, "bottom", "auto", "");
                                         }
                                         if (37 == n || 39 == n) {
                                                 tt(null, "left", i, "");
-                                                var c = parseInt(e.css("right"));
-                                                isNaN(c) && (c = 0), 0 !== parseFloat(i) + parseFloat(c) && tt(null, "right",
-                                                        "auto", "")
+                                                var rgt = parseInt(e.css("right"));
+                                                isNaN(rgt) && (rgt = 0), 0 !== parseFloat(i) + parseFloat(rgt) && tt(null, "right", "auto", "");
                                         }
                                         var u = e.css("position");
                                         if ("static" == u && tt(null, "position", "relative", ""), 0 < o(
                                                         "li.position-option.active").length) {
                                                 var m = _a();
-                                                o("#top-group,#left-group").each(function() {
+                                                o("#top-group,#left-group,#position-group").each(function() {
                                                         pa(G(this), m)
                                                 })
                                         } else o("li.position-option").removeAttr("data-loaded");
-                                        Mi()
-                                }, 40)), !0 === p && 27 == n && !1 === s && !1 === d) return i.blur(), !1;
+                                        Mi(), Ze();
+                                }, 30)), !0 === p && 27 == n && !1 === s && !1 === d) return i.blur(), !1;
                 if (8 == n && !1 === s && !1 === p && !1 === d) return t.preventDefault(), !1;
                 if (90 == n && !0 == s && !1 === p && !1 === d) return t.preventDefault(), clearTimeout(window.historyDelay), tn
                         .hasClass("wyp-history-delay") ? window.historyDelay = setTimeout(function() {
@@ -6951,35 +7040,7 @@
                 }
         }, o.fn.cssImportant = function(e, t) {
                 this.css(e, t), o(this).attr("style", this.attr("style").replace(e + ": " + t, e + ": " + t + " !important"))
-        }, o(".wyp-button-live").click(function() {
-                var e = o(this);
-                e.addClass("live-btn-loading"), window.ypData["wyp-need-to-process"] && Zi(), setTimeout(function() {
-                        var t = e.attr("data-href");
-                        if (window.ypData.demo_mode) return k({
-                                title: qi.live_preview_alert,
-                                text: qi.live_preview_text
-                        }), e.removeClass("live-btn-loading"), !1;
-                        var a = "",
-                                i;
-                        if (Gi.find(".wyp-inline-data").each(function() {
-                                        i = o(this).attr("data-source-mode"), a += Et(!0, i, !1, !0)
-                                }), window.bMode) return !1;
-                        var n = o.post(ajaxurl, {
-                                action: "wyp_preview_data_save",
-                                wyp_data: a,
-                                _wpnonce: window.wyp_editor_nonce
-                        });
-                        n.always(function() {
-                                return e.removeClass("live-btn-loading"), window.open(t, t), !1
-                        })
-                }, 100)
-        }), window.cacheFirstLoad = [E()];
-        if (!window.bMode) {
-                for (var fn = ["single", "template", "global"], gn = 0; gn < fn.length; gn++) fn[gn] != window.cacheFirstLoad && (y(fn[gn]), setTimeout(
-                        function() {
-                                n.setValue(Et(!0, fn[gn], !0)), n.getSession().setUndoManager(new ace.UndoManager)
-                        }, 300));
-        }
+        }, window.cacheFirstLoad = [E()];
         (function restorePersistedSiteStyles() {
                 if (!window.__llimphiBridge) return;
                 var cfg = window.__llimphiBridge.getConfig();
@@ -7382,14 +7443,18 @@
                                 n = "",
                                 s = [],
                                 r;
-                        if (a) {
-                                for (var l = 0; l < a.length; l++) - 1 !== a[l].indexOf(",") && !1 !== /(\"|\')/g.test(a[l]) && (r = a[
-                                                l].replace(/(^font-family(\s)?:|;$|!important|"|')/g, "").split(",")[0].trim(),
-                                        -1 === s.indexOf(r)) && (mt(r) || (s.push(r), n +=
-                                        "@import url(\"https://fonts.googleapis.com/css2?family=" + r.replace(/\s+/g, "+") +
-                                        ":ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500;1,600;1,700&display=swap\");",
-                                        n += "\n"));
-                                0 < n.length && (n = "/* Importar Google Fonts */\n" + n + "\n")
+                        if (a && (!o("#include-webfont-label").is(":visible") || o("#include-webfont-label input").is(":checked"))) {
+                                var rawGlobalSrc = Gi.find('[data-source-mode="global"]').text() || "";
+                                var excludeAllWebfonts = -1 !== rawGlobalSrc.indexOf("--google-webfont:no-include") && !o("#include-webfont-label input").is(":checked");
+                                if (!excludeAllWebfonts) {
+                                        for (var l = 0; l < a.length; l++) - 1 !== a[l].indexOf(",") && !1 !== /(\"|\')/g.test(a[l]) && (r = a[
+                                                        l].replace(/(^font-family(\s)?:|;$|!important|"|')/g, "").split(",")[0].trim(),
+                                                -1 === s.indexOf(r)) && (mt(r) || (s.push(r), n +=
+                                                "@import url(\"https://fonts.googleapis.com/css2?family=" + r.replace(/\s+/g, "+") +
+                                                ":ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500;1,600;1,700&display=swap\");",
+                                                n += "\n"));
+                                        0 < n.length && (n = "/* Importar Google Fonts */\n" + n + "\n")
+                                }
                         }
                         var fullCss = n + t.replace(/\t/g, "  ");
                         if (window.__llimphiExportModal) {
@@ -7896,7 +7961,10 @@
                                 7 < l.length && r.addClass("wyp-limit-parent-view");
                                 var d = o(".context-menu-list.wyp-contextmenu-children"),
                                         p = o(".context-menu-list.wyp-contextmenu-children li");
-                                7 < p.length && d.addClass("wyp-limit-children-view"), setTimeout(function() {
+                                7 < p.length && d.addClass("wyp-limit-children-view");
+                                o(".wyp-contextmenu-drag-translate,.wyp-contextmenu-drag-position").removeClass("wyp-active-contextmenu");
+                                o(".wyp-contextmenu-drag-" + (window.llimphiDragMode === "position" ? "position" : "translate")).addClass("wyp-active-contextmenu");
+                                setTimeout(function() {
                                         Le()
                                 }, 200)
                         }
@@ -7954,6 +8022,11 @@
                                         0 !== Gi.find(p).length && (L(p), Q(p, null, !0))
                                 }
                                 window.lastParentQueryStatus = "sharp", tn.removeClass("wyp-select-just-it")
+                        }
+                        if ("drag-mode-translate" == e || "drag-mode-position" == e) {
+                                window.llimphiDragMode = "drag-mode-position" == e ? "position" : "translate";
+                                t && t.contextMenu("hide");
+                                Li("Modo de arrastre", "drag-mode-position" == e ? "Mover con position: relative (top/left)." : "Mover con transform: translate(X, Y).", "dragMode");
                         }
                         "close" == e && (At(), o.throttle(Be(), 32)), "editselector" == e && fe()
                 },
@@ -8027,6 +8100,20 @@
                                         writeCSS: {
                                                 name: qi.write_css,
                                                 className: "wyp-contextmenu-type-css"
+                                        },
+                                        dragMode: {
+                                                name: "Modo de arrastre",
+                                                className: "wyp-contextmenu-drag-mode",
+                                                items: {
+                                                        "drag-mode-translate": {
+                                                                name: "Transform (XY)",
+                                                                className: "wyp-contextmenu-drag-translate"
+                                                        },
+                                                        "drag-mode-position": {
+                                                                name: "Posición (top/left)",
+                                                                className: "wyp-contextmenu-drag-position"
+                                                        }
+                                                }
                                         },
                                         sep2: "---------",
                                         selectjustit: {
@@ -8176,14 +8263,66 @@
                 }, 30)
         }), Gi.on("mouseout", ".wyp-iframe-ph", function() {
                 window.ypData["wyp-will-selected"] = void 0, sn.extra.find(".wyp-iframe-ph").remove(), C() || At()
+        }), window.llimphiCommitDrag = function() {
+                window.drag.pending = !1;
+                if (!window.drag.active) return !1;
+                var dragEng = window.__llimphiDragEngine;
+                window.drag.rafId && cancelAnimationFrame(window.drag.rafId);
+                window.drag.rafId = 0;
+                window.drag.initialX = window.drag.currentX;
+                window.drag.initialY = window.drag.currentY;
+                window.drag.active = !1;
+                var didMove = !!window.drag.hasMoved;
+                var dragMode = window.drag.mode || "translate";
+                var dragEl = window.drag.item;
+                var prefix = window.drag.transformPrefix || "";
+                var startPos = window.drag.startPosition || "static";
+                var wasInline = !!window.drag.wasInline;
+                window.drag.hasMoved = !1;
+                Gi.find("[data-wyp-dragging]").removeAttr("data-wyp-dragging");
+                Ji.find("#wyp-drag-style").remove();
+                li();
+                ii();
+                var targetTag = dragEl && dragEl.length ? (dragEl.prop("tagName") || "").toUpperCase() : "";
+                if (didMove && targetTag && (!dragEng || !dragEng.isNonMovableTag(targetTag)) && _() && dragEl && dragEl.get(0) === _().get(0)) {
+                        if ("position" === dragMode) {
+                                if ("static" === startPos) tt(null, "position", "relative", "");
+                                tt(null, "left", Math.round(window.drag.currentX), "px");
+                                tt(null, "top", Math.round(window.drag.currentY), "px");
+                                o.each(["position", "left", "top"], function(_idx, prop) {
+                                        pa(prop, _a());
+                                });
+                        } else {
+                                if (wasInline) tt(null, "display", "inline-block", "");
+                                var finalTransform = dragEng
+                                        ? dragEng.formatTransformWithTranslate(prefix, window.drag.currentX, window.drag.currentY)
+                                        : "translatex(" + Math.round(window.drag.currentX) + "px) translatey(" + Math.round(window.drag.currentY) + "px)";
+                                tt(null, "transform", finalTransform, "");
+                                o("#translate-x-transform-value").val(Math.round(window.drag.currentX));
+                                o("#translate-y-transform-value").val(Math.round(window.drag.currentY));
+                                pa("transform", _a());
+                        }
+                        we();
+                        Mi();
+                        window.ypData["wyp-just-dragged"] = !0;
+                        setTimeout(function() {
+                                window.ypData["wyp-just-dragged"] = !1;
+                        }, 50);
+                }
+                Qi.removeClass("wyp-dragging");
+                window.ypData.is_dragging = !1;
+                tn.removeClass("wyp-clean-look");
+                Ji.removeClass("wyp-hid-bor-n");
+                window.drag.item = null;
+                Ze();
+                o.throttle(Be(), 32);
+                return didMove;
+        }, window.addEventListener("mouseup", function() {
+                window.drag && window.drag.pending && (window.drag.pending = !1);
+                window.drag && window.drag.active && window.llimphiCommitDrag();
         }), an.addEventListener("mouseup", function(e) {
                 var t = o(e.target);
-                if (clearTimeout(window.dragDelay), window.drag.active && (window.drag.initialX = window.drag.currentX, window.drag
-                                .initialY = window.drag.currentY, window.drag.active = !1, li(), ii(), Ji.find("#wyp-drag-style")
-                                .remove(), tt(null, "transform", "translatex(" + window.drag.currentX + "px) translatey(" + window.drag
-                                        .currentY + "px)", ""), we(), Mi(), Qi.removeClass("wyp-dragging"), window.ypData
-                                .is_dragging = !1, tn.removeClass("wyp-clean-look"), Ji.removeClass("wyp-hid-bor-n"), Ze(), o.throttle(
-                                        Be(), 32)), t.hasClass("wyp-iframe-ph")) {
+                if (clearTimeout(window.dragDelay), window.llimphiCommitDrag(), t.hasClass("wyp-iframe-ph")) {
                         var i = window.ypData["wyp-will-selected"],
                                 n;
                         n = Ma(i, "default"), tn.hasAttr("data-wyp-selector") && (n += tn.attr("data-wyp-selector")), window
@@ -8192,9 +8331,37 @@
                 if (window.ypData["wyp-will-selected"] = void 0, sn.extra.find(".wyp-iframe-ph").remove(), clearTimeout(window
                                 .resizeDelay), O()) {
                         li(), sn.extra.find(".wyp-helper-tooltip").remove(), window.ypData["wyp-element-resized"] = !0;
+                        var i = _();
+                        if ("both" == window.visualResizingType) {
+                                var cornerW = Math.round(parseFloat(i.css("width"))) || Math.round(i.outerWidth());
+                                var cornerH = Math.round(parseFloat(i.css("height"))) || Math.round(i.outerHeight());
+                                var cornerDir = window.visualResizingCorner || "se";
+                                var cMarginLeft = cornerDir.indexOf("w") !== -1 ? parseFloat(i.css("marginLeft")) : null;
+                                var cMarginTop = cornerDir.indexOf("n") !== -1 ? parseFloat(i.css("marginTop")) : null;
+                                K(window.styleAttrBeforeChange) ? i.attr("style", window.styleAttrBeforeChange) : i.removeAttr("style");
+                                if (cMarginLeft !== null && !isNaN(cMarginLeft)) tt(null, "margin-left", Math.round(cMarginLeft), "px");
+                                if (cMarginTop !== null && !isNaN(cMarginTop)) tt(null, "margin-top", Math.round(cMarginTop), "px");
+                                tt(null, "width", cornerW, "px");
+                                tt(null, "height", cornerH, "px");
+                                Ji.removeClass("wyp-el-reing");
+                                window.ypData.is_resizing = !1;
+                                tn.removeClass("wyp-clean-look");
+                                Mi();
+                                var mBoth = _a();
+                                o.each(["width", "height", "margin-left", "margin-top"], function(_eIdx, propName) {
+                                        pa(propName, mBoth);
+                                });
+                                window.mouseisDown = !1;
+                                window.liveResizeWPercent = !1;
+                                window.visualResizingCorner = null;
+                                Ze();
+                                setTimeout(function() {
+                                        window.ypData["wyp-element-resized"] = !1, window.ypData["resize-time-delay"] = !1
+                                }, 100);
+                                return "cursor" === window.ypData.inspector ? void 0 : (e.stopPropagation(), e.preventDefault(), !1);
+                        }
                         var s = "width" == window.visualResizingType ? window.exWidthX : window.exWidthY;
-                        var i = _(),
-                                l = parseFloat(i.css(window.visualResizingType)).toString(),
+                        var l = parseFloat(i.css(window.visualResizingType)).toString(),
                                 d = "px",
                                 p = l;
                         if ("width" == window.visualResizingType) {
@@ -8630,7 +8797,14 @@
                         }, 5)))
         }), o(".wf-close-btn-link").on("click", function(t) {
                 0 < o(".ed-pnl-list > li.active").length ? (t.preventDefault(), o(".ed-pnl-list > li.active > h3").trigger("click")) :
-                        window.bMode && o(this).attr("href", document.getElementById("iframe").contentWindow.location.href)
+                        window.bMode && o(this).attr("href", (function() {
+                                try {
+                                        var h = document.getElementById("iframe").contentWindow.location.href;
+                                        return (!h || "about:blank" === h) ? window.location.href : h;
+                                } catch (_e) {
+                                        return window.location.href;
+                                }
+                        })())
         }), window.cachedSelector = null, window.cachedSelectorStrong = null, o(document).on("click", ".iris-picker .format-change-button",
                 function() {
                         var e = o(this).parents(".information");
@@ -9272,152 +9446,241 @@
                                         He(200)
                                 }, 1500)
                         }, window.YellowDelay), Qa()
-        }), window.scrollbar_width_cache = void 0, window.drag = {
+        }), window.scrollbar_width_cache = void 0, window.llimphiDragMode = window.llimphiDragMode || "translate",
+        window.__llimphiSetDragMode = function(mode) {
+                window.llimphiDragMode = "position" === mode ? "position" : "translate";
+                return window.llimphiDragMode;
+        },
+        window.__llimphiGetDragMode = function() {
+                return window.llimphiDragMode || "translate";
+        },
+        window.drag = {
                 active: !1,
+                pending: !1,
+                hasMoved: !1,
+                isHandleDrag: !1,
+                mode: "translate",
+                item: null,
+                startClientX: 0,
+                startClientY: 0,
                 currentX: 0,
                 currentY: 0,
                 initialX: 0,
                 initialY: 0,
                 xOffset: 0,
                 yOffset: 0,
+                startPosition: "static",
+                wasInline: !1,
+                transformPrefix: "",
                 scrollY: 0,
-                scrollX: 0
+                scrollX: 0,
+                startRect: null,
+                parentRect: null,
+                guideCandidates: null,
+                rafId: 0
         };
-        var Nn;
-        an.body.addEventListener("mousemove", o.throttle(function(a) {
-                        window.drag.active && (clearTimeout(Nn), Nn = setTimeout(function() {
-                                a.preventDefault();
-                                var e = parseFloat(Ji.scrollTop() + Ki.scrollTop()) - window.drag.scrollY,
-                                        i = parseFloat(Ji.scrollLeft() + Ki.scrollLeft()) - window.drag.scrollX;
-                                window.drag.currentX = a.clientX - window.drag.initialX + i, window.drag
-                                        .currentY = a.clientY - window.drag.initialY + e, window.drag.xOffset =
-                                        window.drag.currentX, window.drag.yOffset = window.drag.currentY, Ji
-                                        .find("#wyp-drag-style").remove(), Ji.append(
-                                                "<style id='wyp-drag-style'>html body.wyp-con-slcd.wyp-dragging .wyp-selected{transform: translatex(" +
-                                                window.drag.currentX + "px) translatey(" + window.drag
-                                                .currentY + "px) !important;}</style>");
-                                var n = Pa(),
-                                        s = window.drag.item.offset(),
-                                        o = s.top + n.top,
-                                        r = s.left + n.left,
-                                        l = 6,
-                                        t, d, p, u, m, g, h, y, w, v, b, x;
-                                Ia(".wyp-selected", "wyp-selected-boxed");
-                                var _ = window.drag.item.outerWidth(),
-                                        k = Math.round(parseFloat(sn.active.find(".wyp-selected-boxed-top").css(
-                                                "top"))),
-                                        C = Math.round(parseFloat(sn.active.find(".wyp-selected-boxed-left")
-                                                .css("left"))),
-                                        z = Math.round(parseFloat(sn.active.find(".wyp-selected-boxed-right")
-                                                .css("left"))),
-                                        O = Math.round(parseFloat(sn.active.find(".wyp-selected-boxed-bottom")
-                                                .css("top"))),
-                                        D = z - C,
-                                        A = O - k,
-                                        S = window.drag.item.css(["margin-top", "margin-left"]),
-                                        T = parseFloat(S["margin-top"]),
-                                        E = parseFloat(S["margin-left"]),
-                                        L = Ji.find(".wyp-y-distance-border"),
-                                        B = Ji.find(".wyp-x-distance-border");
-                                B.css("display", "none"), L.css("display", "none");
-                                var M = Ji.find(".wyp-smrt-gd-el[data-wyp-bottom-round='" + ci(O) + "']");
-                                M = M.add(Ji.find(".wyp-smrt-gd-el[data-wyp-top-round='" + ci(k) + "']")), M = M
-                                        .add(Ji.find(".wyp-smrt-gd-el[data-wyp-top-round='" + ci(O) + "']")),
-                                        M = M.add(Ji.find(".wyp-smrt-gd-el[data-wyp-bottom-round='" + ci(k) +
-                                                "']")), 0 < M.length && (h = parseFloat(M.attr("data-wyp-top")),
-                                                y = parseFloat(M.attr("data-wyp-left")), w = parseFloat(M.attr(
-                                                        "data-wyp-width")), v = parseFloat(M.attr(
-                                                        "data-wyp-height")), b = parseFloat(h + v), x =
-                                                parseFloat(y + w), C > y ? (p = y, u = z - y) : (p = C, u = x -
-                                                        C), M.attr("data-wyp-top-round") == ci(k) && (m = h), M
-                                                .attr("data-wyp-bottom-round") == ci(O) && (m = b), M.attr(
-                                                        "data-wyp-bottom-round") == ci(k) && (m = b), M.attr(
-                                                        "data-wyp-top-round") == ci(O) && (m = h), t = o + T -
-                                                h, t < l && t > -Math.abs(l) && (d = Math.round(h - k + window
-                                                                .drag.currentY), window.drag.currentY = d, B
-                                                        .css({
-                                                                transform: "translate3d(" + p + "px, " +
-                                                                        m + "px, 0)",
-                                                                width: u,
-                                                                display: "block"
-                                                        })), t = o + T - b + A, t < l && t > -Math.abs(l) && (
-                                                        d = Math.round(b - O + window.drag.currentY), window
-                                                        .drag.currentY = d, B.css({
-                                                                transform: "translate3d(" + p + "px, " +
-                                                                        m + "px, 0)",
-                                                                width: u,
-                                                                display: "block"
-                                                        })), t = o + T - h + A, t < l && t > -Math.abs(l) && (
-                                                        d = Math.round(h - O + window.drag.currentY), window
-                                                        .drag.currentY = d, B.css({
-                                                                transform: "translate3d(" + p + "px, " +
-                                                                        m + "px, 0)",
-                                                                width: u,
-                                                                display: "block"
-                                                        })), t = o + T - b, t < l && t > -Math.abs(l) && (d =
-                                                        Math.round(b - k + window.drag.currentY), window.drag
-                                                        .currentY = d, B.css({
-                                                                transform: "translate3d(" + p + "px, " +
-                                                                        m + "px, 0)",
-                                                                width: u,
-                                                                display: "block"
-                                                        })));
-                                var Z = Ji.find(".wyp-smrt-gd-el[data-wyp-right-round='" + ci(z) + "']");
-                                Z = Z.add(Ji.find(".wyp-smrt-gd-el[data-wyp-left-round='" + ci(C) + "']")), Z =
-                                        Z.add(Ji.find(".wyp-smrt-gd-el[data-wyp-left-round='" + ci(z) + "']")),
-                                        Z = Z.add(Ji.find(".wyp-smrt-gd-el[data-wyp-right-round='" + ci(C) +
-                                                "']")), 0 < Z.length && (h = parseFloat(Z.attr("data-wyp-top")),
-                                                y = parseFloat(Z.attr("data-wyp-left")), w = parseFloat(Z.attr(
-                                                        "data-wyp-width")), v = parseFloat(Z.attr(
-                                                        "data-wyp-height")), b = parseFloat(h + v), x =
-                                                parseFloat(y + w), k > h ? (m = h, g = O - h) : (m = k, g = b -
-                                                        k), Z.attr("data-wyp-left-round") == ci(C) && (p = y), Z
-                                                .attr("data-wyp-right-round") == ci(z) && (p = x), Z.attr(
-                                                        "data-wyp-right-round") == ci(C) && (p = x), Z.attr(
-                                                        "data-wyp-left-round") == ci(z) && (p = y), t = r + E -
-                                                y, t < l && t > -Math.abs(l) && (d = Math.round(y - C + window
-                                                                .drag.currentX), window.drag.currentX = d, L
-                                                        .css({
-                                                                transform: "translate3d(" + p + "px, " +
-                                                                        m + "px, 0)",
-                                                                height: g,
-                                                                display: "block"
-                                                        })), t = r + E - x, t < l && t > -Math.abs(l) && (d =
-                                                        Math.round(x - C + window.drag.currentX), window.drag
-                                                        .currentX = d, L.css({
-                                                                transform: "translate3d(" + p + "px, " +
-                                                                        m + "px, 0)",
-                                                                height: g,
-                                                                display: "block"
-                                                        })), t = r + E - x + D, t < l && t > -Math.abs(l) && (
-                                                        d = Math.round(x - z + window.drag.currentX), window
-                                                        .drag.currentX = d, L.css({
-                                                                transform: "translate3d(" + p + "px, " +
-                                                                        m + "px, 0)",
-                                                                height: g,
-                                                                display: "block"
-                                                        })), t = Math.round(r + E - y + _), t < l && t > -Math
-                                                .abs(l) && (d = Math.round(y - z + window.drag.currentX - (_ -
-                                                        D)), window.drag.currentX = d, L.css({
-                                                        transform: "translate3d(" + p + "px, " +
-                                                                m + "px, 0)",
-                                                        height: g,
-                                                        display: "block"
-                                                }))), (1 == window.drag.currentY || -1 == window.drag
-                                                .currentY || 2 == window.drag.currentY || -2 == window.drag
-                                                .currentY) && (window.drag.currentY = 0), (1 == window.drag
-                                                .currentX || -1 == window.drag.currentX || 2 == window.drag
-                                                .currentX || -2 == window.drag.currentX) && (window.drag
-                                                .currentX = 0), 60 <= k ? sn.extra.find(".wyp-helper-tooltip")
-                                        .css("transform", "translate3d(" + C + "px, " + k + "px, 0)").html(
-                                                "X: " + parseInt(window.drag.currentX) + "<br>Y: " + parseInt(
-                                                        window.drag.currentY)) : sn.extra.find(
-                                                ".wyp-helper-tooltip").css("transform", "translate3d(" + C +
-                                                "px, " + (k + A + 40 + 10) + "px, 0)").html("X: " + parseInt(
-                                                window.drag.currentX) + "<br>Y: " + parseInt(window.drag
-                                                .currentY))
-                        }, window.YellowDelay))
-                }, 32), !1), window.mouseisDown = !1, window.styleAttrBeforeChange = null, window.visualResizingType = null, window
+        function getAuthoredTransformForDrag(itemEl) {
+                var authored = "";
+                try {
+                        var sel = _a();
+                        var stylesTxt = Gi.find("#wyp-styles-area").text() || "";
+                        if (sel && stylesTxt) {
+                                var marker = "[rule=transform] [selector=" + gi(sel) + "] [msize=" + E() + "]";
+                                var idx = stylesTxt.indexOf(marker);
+                                if (idx !== -1) {
+                                        var chunk = stylesTxt.slice(idx, idx + 600);
+                                        var m = chunk.match(/transform\s*:\s*([^;}]+)/i);
+                                        if (m && m[1]) authored = o.trim(m[1].replace(/!important/gi, ""));
+                                }
+                        }
+                } catch (_e) {}
+                if (!authored && itemEl && itemEl.style && itemEl.style.transform) {
+                        authored = itemEl.style.transform;
+                }
+                return authored;
+        }
+        window.__llimphiCancelDrag = function() {
+                window.drag.pending = !1;
+                if (!window.drag.active) return !1;
+                window.drag.rafId && cancelAnimationFrame(window.drag.rafId);
+                window.drag.rafId = 0;
+                window.drag.active = !1;
+                window.drag.hasMoved = !1;
+                Gi.find("[data-wyp-dragging]").removeAttr("data-wyp-dragging");
+                Ji.find("#wyp-drag-style").remove();
+                li();
+                Qi.removeClass("wyp-dragging");
+                window.ypData.is_dragging = !1;
+                tn.removeClass("wyp-clean-look");
+                Ji.removeClass("wyp-hid-bor-n");
+                window.drag.item = null;
+                Ze();
+                return !0;
+        };
+        function activatePendingDrag(clientX, clientY, altKey) {
+                var dragEng = window.__llimphiDragEngine;
+                var item = window.drag.item;
+                var el = item && item.get(0);
+                if (!el || (dragEng && dragEng.isNonMovableTag(el.tagName))) {
+                        window.drag.pending = !1;
+                        window.drag.item = null;
+                        return !1;
+                }
+                if (!window.drag.isHandleDrag && (!item.hasClass("wyp-selected") || !C())) {
+                        C() && At();
+                        window.ypData["data-clickable-select"] = void 0;
+                        window.mouseoverTrigger = !0;
+                        item.trigger("fakeOver");
+                        window.mouseoverTrigger = !1;
+                        var resolvedSel = Ma(item, "default");
+                        Q(resolvedSel, item, !1);
+                        item = _();
+                        el = item && item.get(0);
+                        if (!el || (dragEng && dragEng.isNonMovableTag(el.tagName))) {
+                                window.drag.pending = !1;
+                                window.drag.item = null;
+                                return !1;
+                        }
+                }
+                var baseMode = window.llimphiDragMode || "translate";
+                var mode = altKey ? ("position" === baseMode ? "translate" : "position") : baseMode;
+                window.drag.mode = mode;
+                if ("position" === mode) {
+                        var posCss = item.css("position");
+                        window.drag.startPosition = posCss;
+                        window.drag.xOffset = parseFloat(item.css("left")) || 0;
+                        window.drag.yOffset = parseFloat(item.css("top")) || 0;
+                        window.drag.transformPrefix = "";
+                } else {
+                        var authoredT = getAuthoredTransformForDrag(el);
+                        var computedT = getComputedStyle(el).transform;
+                        var parsed = dragEng ? dragEng.parseTransformParts(authoredT, computedT) : { x: 0, y: 0, prefix: "" };
+                        window.drag.xOffset = parsed.x;
+                        window.drag.yOffset = parsed.y;
+                        window.drag.transformPrefix = parsed.prefix || "";
+                        window.drag.startPosition = item.css("position");
+                }
+                window.drag.initialX = window.drag.startClientX - window.drag.xOffset;
+                window.drag.initialY = window.drag.startClientY - window.drag.yOffset;
+                window.drag.currentX = window.drag.xOffset;
+                window.drag.currentY = window.drag.yOffset;
+                window.drag.scrollY = parseFloat(Ji.scrollTop() + Ki.scrollTop());
+                window.drag.scrollX = parseFloat(Ji.scrollLeft() + Ki.scrollLeft());
+                var r0 = Ra(el);
+                window.drag.startRect = {
+                        left: Math.round(r0.left + window.drag.scrollX),
+                        top: Math.round(r0.top + window.drag.scrollY),
+                        width: Math.round(r0.width),
+                        height: Math.round(r0.height)
+                };
+                window.drag.wasInline = "inline" == item.css("display");
+                window.drag.item = item;
+                window.ypData.editor_context_menu_open && item.contextMenu("hide");
+                item.removeClass("yp_onscreen yp_hover yp_click yp_focus");
+                Gi.find("[data-wyp-dragging]").removeAttr("data-wyp-dragging");
+                el.setAttribute("data-wyp-dragging", "1");
+                Qi.addClass("wyp-dragging");
+                window.ypData.is_dragging = !0;
+                tn.addClass("wyp-clean-look");
+                Ji.addClass("wyp-hid-bor-n");
+                0 === sn.extra.find(".wyp-helper-tooltip").length && sn.extra.append("<div class='wyp-helper-tooltip'></div>");
+                ri();
+                window.drag.pending = !1;
+                window.drag.active = !0;
+                window.drag.hasMoved = !0;
+                return !0;
+        }
+        an.body.addEventListener("mousemove", function(a) {
+                if (window.drag.pending && !window.drag.active) {
+                        var dist = Math.hypot(a.clientX - window.drag.startClientX, a.clientY - window.drag.startClientY);
+                        var threshold = window.drag.isHandleDrag ? 2 : 4;
+                        if (dist >= threshold) {
+                                activatePendingDrag(a.clientX, a.clientY, a.altKey);
+                        }
+                }
+                if (!window.drag.active) return;
+                a.preventDefault();
+                var snapShift = !!a.shiftKey;
+                var snapDisable = !!(a.ctrlKey || a.metaKey);
+                var clientX = a.clientX;
+                var clientY = a.clientY;
+                window.drag.rafId && cancelAnimationFrame(window.drag.rafId);
+                window.drag.rafId = requestAnimationFrame(function() {
+                        if (!window.drag.active || !window.drag.item || !window.drag.item.length) return;
+                        var dragEng = window.__llimphiDragEngine;
+                        var scrollDeltaY = parseFloat(Ji.scrollTop() + Ki.scrollTop()) - window.drag.scrollY;
+                        var scrollDeltaX = parseFloat(Ji.scrollLeft() + Ki.scrollLeft()) - window.drag.scrollX;
+                        var rawX = clientX - window.drag.initialX + scrollDeltaX;
+                        var rawY = clientY - window.drag.initialY + scrollDeltaY;
+                        var result = dragEng ? dragEng.computeSnapAndGuides({
+                                rawX: rawX,
+                                rawY: rawY,
+                                startOffsetX: window.drag.xOffset,
+                                startOffsetY: window.drag.yOffset,
+                                startRect: window.drag.startRect,
+                                candidates: window.drag.guideCandidates || { vertical: [], horizontal: [] },
+                                threshold: 5,
+                                shiftLock: snapShift,
+                                disableSnap: snapDisable,
+                                parentRect: window.drag.parentRect
+                        }) : { x: Math.round(rawX), y: Math.round(rawY), snappedX: !1, snappedY: !1, guideX: null, guideY: null, parentDistances: null };
+                        window.drag.currentX = result.x;
+                        window.drag.currentY = result.y;
+                        var ruleDecl = "";
+                        if ("position" === window.drag.mode) {
+                                ruleDecl = ("static" === window.drag.startPosition ? "position:relative !important;" : "") +
+                                        "left:" + window.drag.currentX + "px !important;top:" + window.drag.currentY + "px !important;";
+                        } else {
+                                var tf = dragEng
+                                        ? dragEng.formatTransformWithTranslate(window.drag.transformPrefix, window.drag.currentX, window.drag.currentY)
+                                        : "translatex(" + window.drag.currentX + "px) translatey(" + window.drag.currentY + "px)";
+                                ruleDecl = "transform:" + tf + " !important;";
+                        }
+                        if (window.drag.wasInline) {
+                                ruleDecl += "display:inline-block !important;";
+                        }
+                        var dragStyleEl = Ji.find("#wyp-drag-style");
+                        var dragCss = "html body.wyp-con-slcd.wyp-dragging [data-wyp-dragging='1']{" + ruleDecl + "}";
+                        if (dragStyleEl.length) {
+                                dragStyleEl.text(dragCss);
+                        } else {
+                                Ji.append("<style id='wyp-drag-style'>" + dragCss + "</style>");
+                        }
+                        var L = Ji.find(".wyp-y-distance-border");
+                        var B = Ji.find(".wyp-x-distance-border");
+                        L.css("display", "none").removeClass("wyp-guide-center");
+                        B.css("display", "none").removeClass("wyp-guide-center");
+                        if (result.guideX) {
+                                var isCenterX = -1 !== String(result.guideX.kind || "").indexOf("center");
+                                L.toggleClass("wyp-guide-center", isCenterX).css({
+                                        transform: "translate3d(" + result.guideX.x + "px, " + result.guideX.top + "px, 0)",
+                                        height: result.guideX.height + "px",
+                                        display: "block"
+                                });
+                        }
+                        if (result.guideY) {
+                                var isCenterY = -1 !== String(result.guideY.kind || "").indexOf("center");
+                                B.toggleClass("wyp-guide-center", isCenterY).css({
+                                        transform: "translate3d(" + result.guideY.left + "px, " + result.guideY.y + "px, 0)",
+                                        width: result.guideY.width + "px",
+                                        display: "block"
+                                });
+                        }
+                        Ia("[data-wyp-dragging='1']", "wyp-selected-boxed");
+                        var curScTop = parseFloat(Ji.scrollTop() + Ki.scrollTop());
+                        var curScLeft = parseFloat(Ji.scrollLeft() + Ki.scrollLeft());
+                        var curBox = Ra(window.drag.item.get(0));
+                        var boxLeft = Math.round(curBox.left + curScLeft);
+                        var boxTop = Math.round(curBox.top + curScTop);
+                        var tipText = ("position" === window.drag.mode ? "top/left · " : "") +
+                                "X: " + parseInt(window.drag.currentX, 10) + "px  Y: " + parseInt(window.drag.currentY, 10) + "px";
+                        if (result.parentDistances) {
+                                tipText += "<br>↑ " + result.parentDistances.top + "px · ← " + result.parentDistances.left + "px";
+                        }
+                        var tipY = 60 <= boxTop ? boxTop : boxTop + Math.round(curBox.height) + 48;
+                        sn.extra.find(".wyp-helper-tooltip").css("transform", "translate3d(" + Math.max(4, boxLeft) + "px, " + tipY + "px, 0)").html(tipText);
+                });
+        }), window.mouseisDown = !1, window.styleAttrBeforeChange = null, window.visualResizingType = null, window
                 .ResizeSelectedBorder = null, window.elementOffsetLeft = null, window.elementOffsetRight = null;
         var Hn = function(e) {
                 var t = document.createElement("a");
@@ -9479,30 +9742,59 @@
                 }), an.addEventListener("click", oi, !0), an.addEventListener("fakeClick", oi, !0), Gi.on("fakeOver", Me), window.visualEdit = !1,
                 window.visualEditDelay = null, an.addEventListener("mousedown", function(e) {
                         var t = o(e.target),
-                                a = t.prop("tagName");
-                        if (C() && "BODY" != a && "HTML" != a && 1 === e.which && (t.hasClass("wyp-selected") || t.hasClass("wyp-selected") ||
-                                        di(t, "wyp-selected")) && (clearTimeout(window.dragDelay), window.dragDelay = setTimeout(function() {
-                                        var a = t.css("transform"),
-                                                i = !0,
-                                                n;
-                                        try {
-                                                n = new DOMMatrixReadOnly(a)
-                                        } catch (t) {
-                                                i = !1
-                                        }
-                                        i && (window.drag.xOffset = n.m41, window.drag.yOffset = n.m42, window.drag.initialX = e
-                                                .clientX - window.drag.xOffset, window.drag.initialY = e.clientY -
-                                                window.drag.yOffset, e.target === t.get(0) && (window.drag.active = !0,
-                                                        window.drag.item = t), window.ypData.editor_context_menu_open &&
-                                                t.contextMenu("hide"), window.drag.scrollY = parseFloat(Ji.scrollTop() +
-                                                        Ki.scrollTop()), window.drag.scrollX = parseFloat(Ji
-                                                .scrollLeft() + Ki.scrollLeft()), t.removeClass(
-                                                        "yp_onscreen yp_hover yp_click yp_focus"), Qi.addClass(
-                                                        "wyp-dragging"), window.ypData.is_dragging = !0, tn.addClass(
-                                                        "wyp-clean-look"), Ji.addClass("wyp-hid-bor-n"), sn.extra
-                                                .append("<div class='wyp-helper-tooltip'></div>"), "inline" == t.css(
-                                                        "display") && tt(null, "display", "inline-block", ""), ri())
-                                }, 75)), t.hasClass("wyp-selected-boxed-left") || t.hasClass("wyp-selected-boxed-right")) {
+                                dragEng = window.__llimphiDragEngine,
+                                selNow = _();
+                        if ("cursor" !== window.ypData.inspector && window.ypData["wyp-met-dis"] && 1 === e.which && !Ji.hasClass("wyp-animate-manager-playing")) {
+                                var resolved = dragEng
+                                        ? dragEng.resolveInteractionTarget(e.target, selNow && selNow.length ? selNow.get(0) : null)
+                                        : { kind: "element", element: e.target };
+                                if (resolved.kind === "move-handle" && resolved.element) {
+                                        e.stopPropagation();
+                                        e.preventDefault();
+                                        window.drag.pending = !0;
+                                        window.drag.active = !1;
+                                        window.drag.hasMoved = !1;
+                                        window.drag.isHandleDrag = !0;
+                                        window.drag.item = o(resolved.element);
+                                        window.drag.startClientX = e.clientX;
+                                        window.drag.startClientY = e.clientY;
+                                        return !1;
+                                }
+                                if (resolved.kind === "resize-handle" && selNow && selNow.length && C()) {
+                                        e.stopPropagation();
+                                        e.preventDefault();
+                                        var sEl = selNow.get(0);
+                                        var sRect = Ra(sEl);
+                                        window.styleAttrBeforeChange = selNow.attr("style");
+                                        window.visualResizingType = "both";
+                                        window.visualResizingCorner = resolved.direction || "se";
+                                        window.mouseisDown = !0;
+                                        window.mouseDownX = e.clientX;
+                                        window.mouseDownY = e.clientY;
+                                        window.exWidthX = Math.round(sRect.width);
+                                        window.exWidthY = Math.round(sRect.height);
+                                        window.currentMarginLeft = parseFloat(selNow.css("margin-left")) || 0;
+                                        window.currentMarginTop = parseFloat(selNow.css("margin-top")) || 0;
+                                        window.ypData.is_resizing = !0;
+                                        Ji.addClass("wyp-el-reing");
+                                        tn.addClass("wyp-clean-look");
+                                        0 === sn.extra.find(".wyp-helper-tooltip").length && sn.extra.append("<div class='wyp-helper-tooltip'></div>");
+                                        return !1;
+                                }
+                                if (resolved.kind === "element" && resolved.element) {
+                                        window.drag.pending = !0;
+                                        window.drag.active = !1;
+                                        window.drag.hasMoved = !1;
+                                        window.drag.isHandleDrag = !1;
+                                        window.drag.item = o(resolved.element);
+                                        window.drag.startClientX = e.clientX;
+                                        window.drag.startClientY = e.clientY;
+                                } else {
+                                        window.drag.pending = !1;
+                                        window.drag.item = null;
+                                }
+                        }
+                        if (t.hasClass("wyp-selected-boxed-left") || t.hasClass("wyp-selected-boxed-right")) {
                                 var i = t;
                                 if (!1 == Ji.hasClass("wyp-element-float") && i.hasClass("wyp-selected-boxed-left")) return !1;
                                 window.ypData["resize-time-delay"] = !0;
@@ -9600,6 +9892,32 @@
                         return "cursor" === window.ypData.inspector ? void 0 : (e.stopPropagation(), e.preventDefault(), !1)
                 }, !0), Gi.on("mousemove", o.throttle(function(e) {
                         if (!0 === window.mouseisDown) {
+                                if ("both" == window.visualResizingType) {
+                                        var iBoth = _();
+                                        if (!iBoth || !iBoth.length) return !1;
+                                        var dragEngR = window.__llimphiDragEngine;
+                                        "inline" == iBoth.css("display") && tt(null, "display", "inline-block", "");
+                                        var res = dragEngR ? dragEngR.computeCornerResize({
+                                                startWidth: window.exWidthX,
+                                                startHeight: window.exWidthY,
+                                                startLeftOffset: window.currentMarginLeft || 0,
+                                                startTopOffset: window.currentMarginTop || 0,
+                                                deltaX: e.clientX - window.mouseDownX,
+                                                deltaY: e.clientY - window.mouseDownY,
+                                                direction: window.visualResizingCorner || "se",
+                                                keepAspect: !!e.shiftKey,
+                                                minSize: 16
+                                        }) : { width: window.exWidthX, height: window.exWidthY, adjustsLeft: !1, adjustsTop: !1, left: 0, top: 0 };
+                                        iBoth.cssImportant("width", res.width + "px");
+                                        iBoth.cssImportant("height", res.height + "px");
+                                        if (res.adjustsLeft) iBoth.cssImportant("margin-left", res.left + "px");
+                                        if (res.adjustsTop) iBoth.cssImportant("margin-top", res.top + "px");
+                                        Ia(".wyp-selected", "wyp-selected-boxed");
+                                        var tipMX = e.pageX + 24;
+                                        tipMX + 130 >= o("#iframe").width() && (tipMX = e.pageX - 130);
+                                        sn.extra.find(".wyp-helper-tooltip").css("transform", "translate3d(" + tipMX + "px, " + e.pageY + "px, 0)").html("W: " + res.width + "px · H: " + res.height + "px");
+                                        return !1;
+                                }
                                 var t = sn.extra.find(".wyp-y-distance-border"),
                                         a = sn.extra.find(".wyp-x-distance-border"),
                                         i = _(),
@@ -10025,5 +10343,5 @@
                                         o(this).trigger("click");
                                 }
                         });
-                })(), N(), !0 !== window.bMode && yp_js_hook()
+                })(), N()
 })(jQuery);

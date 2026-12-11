@@ -317,11 +317,38 @@ import { READABILITY_CSS } from "../core/readability.mjs";
       });
     }
 
+    if (window.__llimphiBridge && window.__llimphiBridge.onEvent) {
+      window.__llimphiBridge.onEvent(function (evName, data) {
+        if (evName === "SITE_ENTRY_UPDATED" && data) {
+          renderSiteProfiles(data);
+          if (window.__llimphiNotify) {
+            window.__llimphiNotify(
+              "Auto-aplicación activa",
+              "Los estilos de este dominio se aplicarán automáticamente al visitarlo.",
+              "autoApplyReady"
+            );
+          }
+        }
+      });
+    }
+
     if (autoCheckbox && window.__llimphiBridge) {
       autoCheckbox.addEventListener("change", function () {
         window.__llimphiBridge
           .setAutoApply(autoCheckbox.checked)
-          .then(function (entry) {
+          .then(function (res) {
+            if (res && res.pending) {
+              autoCheckbox.checked = false;
+              if (window.__llimphiNotify) {
+                window.__llimphiNotify(
+                  "Autorización requerida",
+                  "Acepta la ventana de permiso para activar la auto-aplicación en este dominio.",
+                  "autoApplyPending"
+                );
+              }
+              return;
+            }
+            var entry = res && res.siteEntry ? res.siteEntry : res;
             renderSiteProfiles(entry);
             if (window.__llimphiNotify) {
               window.__llimphiNotify(

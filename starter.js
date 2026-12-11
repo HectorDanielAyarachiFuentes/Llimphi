@@ -6,7 +6,12 @@
     var iframeEl = document.getElementById("iframe");
     var targetHref = window.location.href;
     try {
-      if (iframeEl && iframeEl.contentWindow && iframeEl.contentWindow.location.href) {
+      if (
+        iframeEl &&
+        iframeEl.contentWindow &&
+        iframeEl.contentWindow.location.href &&
+        iframeEl.contentWindow.location.href !== "about:blank"
+      ) {
         targetHref = iframeEl.contentWindow.location.href;
       }
     } catch (_e) {
@@ -305,17 +310,44 @@
                     payload: { originPattern: originPattern, hostname: hostname },
                   })
                   .then(function (permRes) {
+                    if (permRes && permRes.pendingPermissionWindow) {
+                      if (chrome.storage && chrome.storage.onChanged) {
+                        var onSitesChanged = function (changes, areaName) {
+                          if (areaName !== "local" || !changes.llimphi_sites) return;
+                          var nextSites = changes.llimphi_sites.newValue || {};
+                          if (nextSites[hostname] && nextSites[hostname].autoApply) {
+                            chrome.storage.onChanged.removeListener(onSitesChanged);
+                            window.postMessage(
+                              {
+                                channel: BRIDGE_CHANNEL,
+                                direction: "to-page",
+                                token: bridgeToken,
+                                event: "SITE_ENTRY_UPDATED",
+                                data: nextSites[hostname],
+                              },
+                              "*"
+                            );
+                          }
+                        };
+                        chrome.storage.onChanged.addListener(onSitesChanged);
+                        setTimeout(function () {
+                          chrome.storage.onChanged.removeListener(onSitesChanged);
+                        }, 120000);
+                      }
+                      reply(true, { pending: true, siteEntry: siteObj });
+                      return;
+                    }
                     if (!permRes || !permRes.ok) {
                       throw new Error(
                         (permRes && permRes.error) ||
-                          "Usa el popup de Llimphi para conceder el permiso en este dominio."
+                          "No se pudo conceder el permiso en este dominio."
                       );
                     }
                     siteObj.autoApply = true;
                     sites[hostname] = siteObj;
                     return chrome.storage.local.set({ llimphi_sites: sites }).then(function () {
                       chrome.runtime.sendMessage({ type: "LLIMPHI_SYNC_AUTO_APPLY" }).catch(function () {});
-                      reply(true, siteObj);
+                      reply(true, { pending: false, siteEntry: siteObj });
                     });
                   });
               }
@@ -325,7 +357,7 @@
             sites[hostname] = siteObj;
             return chrome.storage.local.set({ llimphi_sites: sites }).then(function () {
               chrome.runtime.sendMessage({ type: "LLIMPHI_SYNC_AUTO_APPLY" }).catch(function () {});
-              reply(true, siteObj);
+              reply(true, action === "SET_AUTO_APPLY" ? { pending: false, siteEntry: siteObj } : siteObj);
             });
           })
           .catch(function (err) {
@@ -378,6 +410,60 @@
     }
   }
 
+  function capturePageSnapshot() {
+    var baseHref = document.baseURI || window.location.href;
+    var cssChunks = [];
+    var externalLinks = [];
+    var seenLinks = {};
+
+    try {
+      var sheets = Array.from(document.styleSheets || []);
+      for (var i = 0; i < sheets.length; i++) {
+        var sheet = sheets[i];
+        try {
+          if (sheet.cssRules && sheet.cssRules.length) {
+            var rulesText = [];
+            for (var j = 0; j < sheet.cssRules.length; j++) {
+              rulesText.push(sheet.cssRules[j].cssText);
+            }
+            cssChunks.push(rulesText.join("\n"));
+            continue;
+          }
+        } catch (_corsErr) {
+          // Hoja externa CORS: conservar como <link rel="stylesheet">
+        }
+        if (sheet.href && !seenLinks[sheet.href]) {
+          seenLinks[sheet.href] = true;
+          externalLinks.push(sheet.href);
+        }
+      }
+    } catch (_e) {
+      // Continuar con copia de nodo básica
+    }
+
+    var bodyClone = document.body ? document.body.cloneNode(true) : null;
+    if (bodyClone) {
+      var scripts = bodyClone.querySelectorAll("script, [data-llimphi-ui]");
+      for (var k = 0; k < scripts.length; k++) {
+        scripts[k].remove();
+      }
+    }
+
+    return {
+      url: window.location.href,
+      baseHref: baseHref,
+      title: document.title || hostname,
+      htmlClass: document.documentElement ? document.documentElement.className : "",
+      htmlStyle: document.documentElement ? document.documentElement.getAttribute("style") || "" : "",
+      htmlLang: document.documentElement ? document.documentElement.getAttribute("lang") || "" : "",
+      bodyClass: document.body ? document.body.className : "",
+      bodyStyle: document.body ? document.body.getAttribute("style") || "" : "",
+      bodyNodes: bodyClone ? Array.from(bodyClone.childNodes) : [],
+      cssText: cssChunks.join("\n\n"),
+      externalLinks: externalLinks,
+    };
+  }
+
   Promise.all([
     fetchExtensionText("editor.html"),
     fetchExtensionJson("editor/json/google-fonts.json"),
@@ -400,6 +486,7 @@
       var frameCssText = results[3];
       var storageData = results[4] || {};
 
+      var pageSnapshot = capturePageSnapshot();
       var editorUrl = chrome.runtime.getURL("editor/");
       editorHtml = editorHtml.replace(/%%EDITOR_URL%%/g, editorUrl);
 
@@ -472,33 +559,80 @@
 
       var iframeNode = document.getElementById("iframe");
       var iframeInitialized = false;
+      var isUsingSnapshot = false;
+      var initializedUrl = "";
+      var interactiveTimer = null;
+      var readyPollTimer = null;
+      var maxWaitTimer = null;
 
-      iframeNode.contentWindow.location.replace(window.location.href);
-      wyp_load_note("Cargando página", 35);
+      function clearLoadWatchers() {
+        clearTimeout(interactiveTimer);
+        clearInterval(readyPollTimer);
+        clearTimeout(maxWaitTimer);
+      }
 
-      iframeNode.addEventListener("load", function () {
-        var iframeURL = "";
-        try {
-          iframeURL = iframeNode.contentWindow.location.href;
-        } catch (_err) {
-          alert(
-            "Esta página bloquea vistas en iframe (X-Frame-Options o CSP frame-ancestors). Abre el icono de Llimphi y elige 'Modo Directo sin Iframe (Shadow DOM)'."
-          );
-          window.location.reload();
-          return;
+      function normalizeUrlForCompare(urlStr) {
+        return String(urlStr || "").split("#")[0];
+      }
+
+      function hydrateIframeFromSnapshot() {
+        if (iframeInitialized) return;
+        clearLoadWatchers();
+        isUsingSnapshot = true;
+
+        var fresh = document.createElement("iframe");
+        fresh.id = "iframe";
+        fresh.className = "yellow_pencil_iframe";
+        fresh.tabIndex = -1;
+        iframeNode.replaceWith(fresh);
+        iframeNode = fresh;
+
+        var doc = iframeNode.contentDocument || (iframeNode.contentWindow && iframeNode.contentWindow.document);
+        if (!doc) return;
+
+        doc.open();
+        doc.write("<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body></body></html>");
+        doc.close();
+
+        if (pageSnapshot.htmlClass) doc.documentElement.className = pageSnapshot.htmlClass;
+        if (pageSnapshot.htmlStyle) doc.documentElement.setAttribute("style", pageSnapshot.htmlStyle);
+        if (pageSnapshot.htmlLang) doc.documentElement.setAttribute("lang", pageSnapshot.htmlLang);
+        if (pageSnapshot.title) doc.title = pageSnapshot.title;
+
+        var baseEl = doc.createElement("base");
+        baseEl.href = pageSnapshot.baseHref;
+        doc.head.appendChild(baseEl);
+
+        for (var i = 0; i < pageSnapshot.externalLinks.length; i++) {
+          var extLink = doc.createElement("link");
+          extLink.rel = "stylesheet";
+          extLink.href = pageSnapshot.externalLinks[i];
+          doc.head.appendChild(extLink);
         }
 
-        if (iframeInitialized) {
-          alert(
-            "La página fue redirigida. Abre la página de destino directamente para continuar editando."
-          );
-          window.location.href = iframeURL;
-          return;
+        if (pageSnapshot.cssText) {
+          var snapStyle = doc.createElement("style");
+          snapStyle.setAttribute("data-llimphi-snapshot", "true");
+          snapStyle.textContent = pageSnapshot.cssText;
+          doc.head.appendChild(snapStyle);
         }
+
+        if (pageSnapshot.bodyClass) doc.body.className = pageSnapshot.bodyClass;
+        if (pageSnapshot.bodyStyle) doc.body.setAttribute("style", pageSnapshot.bodyStyle);
+
+        for (var k = 0; k < pageSnapshot.bodyNodes.length; k++) {
+          doc.body.appendChild(doc.importNode(pageSnapshot.bodyNodes[k], true));
+        }
+
+        initializeEditorInIframe(doc, "about:blank");
+      }
+
+      function initializeEditorInIframe(iframeDoc, currentUrl) {
+        if (iframeInitialized) return;
         iframeInitialized = true;
+        initializedUrl = normalizeUrlForCompare(currentUrl);
+        clearLoadWatchers();
 
-        var iframeDoc =
-          iframeNode.contentWindow.document || iframeNode.contentDocument;
         var iframeHead = iframeDoc.head;
         var iframeBody = iframeDoc.body;
 
@@ -559,7 +693,7 @@
             if (loaderOverlay) loaderOverlay.style.display = "none";
 
             iframeNode.focus();
-          }, 250);
+          }, 120);
         }
 
         chrome.runtime
@@ -578,7 +712,84 @@
             );
             window.location.reload();
           });
+      }
+
+      function checkIframeReady(fromLoadEvent) {
+        if (iframeInitialized) {
+          if (fromLoadEvent && !isUsingSnapshot) {
+            try {
+              var nextHref = normalizeUrlForCompare(iframeNode.contentWindow.location.href);
+              if (nextHref && nextHref !== "about:blank" && nextHref !== initializedUrl) {
+                alert(
+                  "La página fue redirigida. Abre la página de destino directamente para continuar editando."
+                );
+                window.location.href = iframeNode.contentWindow.location.href;
+              }
+            } catch (_e) {
+              // Ignorar navegación bloqueada posterior
+            }
+          }
+          return;
+        }
+
+        var iframeURL = "";
+        var iframeDoc = null;
+        try {
+          iframeURL = iframeNode.contentWindow.location.href;
+          iframeDoc = iframeNode.contentWindow.document || iframeNode.contentDocument;
+        } catch (_err) {
+          // Sitio bloqueado por X-Frame-Options / CSP frame-ancestors -> snapshot instantáneo
+          hydrateIframeFromSnapshot();
+          return;
+        }
+
+        if (!iframeURL || iframeURL === "about:blank") return;
+        if (
+          iframeURL.indexOf("chrome-error://") === 0 ||
+          iframeURL.indexOf("about:neterror") === 0
+        ) {
+          hydrateIframeFromSnapshot();
+          return;
+        }
+
+        if (!iframeDoc || !iframeDoc.head || !iframeDoc.body) return;
+
+        if (iframeDoc.readyState === "complete" || fromLoadEvent) {
+          initializeEditorInIframe(iframeDoc, iframeURL);
+          return;
+        }
+
+        if (
+          iframeDoc.readyState === "interactive" &&
+          iframeDoc.body.childNodes.length > 0 &&
+          !interactiveTimer
+        ) {
+          // No bloquear 20s esperando trackers/anuncios: dar ~250ms tras interactive para estilos
+          interactiveTimer = setTimeout(function () {
+            if (!iframeInitialized) {
+              initializeEditorInIframe(iframeDoc, iframeURL);
+            }
+          }, 250);
+        }
+      }
+
+      iframeNode.addEventListener("load", function () {
+        checkIframeReady(true);
       });
+
+      wyp_load_note("Cargando página", 35);
+      iframeNode.src = pageSnapshot.url;
+
+      readyPollTimer = setInterval(function () {
+        checkIframeReady(false);
+      }, 45);
+
+      // Máximo 2.5s esperando carga en red antes de usar snapshot instantáneo
+      maxWaitTimer = setTimeout(function () {
+        if (!iframeInitialized) {
+          hydrateIframeFromSnapshot();
+        }
+      }, 2500);
     })
     .catch(function (error) {
       console.error("[Llimphi] Error cargando editor.html:", error);

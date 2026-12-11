@@ -3,6 +3,7 @@
 
   var BRIDGE_CHANNEL = "llimphi-bridge";
   var pending = new Map();
+  var eventListeners = [];
   var reqCounter = 0;
   var bridgeToken = null;
   var config = {
@@ -52,6 +53,18 @@
       !bridgeToken ||
       msg.token !== bridgeToken
     ) {
+      return;
+    }
+
+    if (msg.event === "SITE_ENTRY_UPDATED") {
+      if (msg.data) config.siteEntry = msg.data;
+      for (var i = 0; i < eventListeners.length; i++) {
+        try {
+          eventListeners[i](msg.event, msg.data);
+        } catch (_e) {
+          // Ignorar errores de listeners
+        }
+      }
       return;
     }
 
@@ -163,10 +176,14 @@
       });
     },
     setAutoApply: function (enabled) {
-      return sendRequest("SET_AUTO_APPLY", { enabled: Boolean(enabled) }).then(function (siteEntry) {
-        if (siteEntry) config.siteEntry = siteEntry;
-        return siteEntry;
+      return sendRequest("SET_AUTO_APPLY", { enabled: Boolean(enabled) }).then(function (res) {
+        var entry = res && res.siteEntry ? res.siteEntry : res;
+        if (entry && entry.profiles) config.siteEntry = entry;
+        return res;
       });
+    },
+    onEvent: function (fn) {
+      if (typeof fn === "function") eventListeners.push(fn);
     },
   };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -16,12 +16,12 @@ const EDITOR_SCRIPTS = [
   "editor/js/addons.js",
   "editor/js/modules/bridge.js",
   "editor/js/modules/export-modal.js",
+  "editor/dist/drag-engine.js",
   "editor/js/llimphi.js",
   "editor/dist/classic-enhancements.js",
 ];
 
 const AUTO_APPLIER_SCRIPT = "editor/dist/userstyle-applier.js";
-const READABILITY_SCRIPT = "editor/dist/readability-toggle.js";
 const AUTO_APPLY_SCRIPT_ID = "llimphi-auto-applier";
 
 const DEFAULT_UNSPLASH_CLIENT_ID =
@@ -147,16 +147,6 @@ async function executeScriptInTab(tabId, files) {
   });
 }
 
-async function resolveTargetTabId(message, sender) {
-  if (typeof message?.tabId === "number") return message.tabId;
-  if (sender?.tab && typeof sender.tab.id === "number") return sender.tab.id;
-  if (chrome.tabs?.query) {
-    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (tabs[0] && typeof tabs[0].id === "number") return tabs[0].id;
-  }
-  return null;
-}
-
 chrome.action.onClicked.addListener(function (tab) {
   if (!tab || typeof tab.id !== "number") return;
   if (!isEditableTabUrl(tab.url)) return;
@@ -220,32 +210,6 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     return true;
   }
 
-  if (message.type === "LLIMPHI_OPEN_IFRAME_MODE") {
-    resolveTargetTabId(message, sender)
-      .then((tabId) => {
-        if (typeof tabId !== "number") throw new Error("Pestaña no disponible");
-        return executeScriptInTab(tabId, ["starter.js"]);
-      })
-      .then(() => sendResponse({ ok: true }))
-      .catch((err) =>
-        sendResponse({ ok: false, error: err?.message || String(err) })
-      );
-    return true;
-  }
-
-  if (message.type === "LLIMPHI_TOGGLE_READABILITY") {
-    resolveTargetTabId(message, sender)
-      .then((tabId) => {
-        if (typeof tabId !== "number") throw new Error("Pestaña no disponible");
-        return executeScriptInTab(tabId, [READABILITY_SCRIPT]);
-      })
-      .then(() => sendResponse({ ok: true }))
-      .catch((err) =>
-        sendResponse({ ok: false, error: err?.message || String(err) })
-      );
-    return true;
-  }
-
   if (message.type === "LLIMPHI_SYNC_AUTO_APPLY") {
     syncAutoApplyContentScripts()
       .then(sendResponse)
@@ -257,6 +221,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
 
   if (message.type === "LLIMPHI_REQUEST_AUTO_APPLY") {
     const originPattern = message.payload?.originPattern;
+    const hostname = message.payload?.hostname || "";
     if (!originPattern || !/^https?:\/\//i.test(originPattern)) {
       sendResponse({ ok: false, error: "Origen no soportado" });
       return false;
@@ -267,23 +232,24 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
         await syncAutoApplyContentScripts();
         return { ok: true };
       }
-      if (chrome.permissions?.request) {
-        try {
-          const granted = await chrome.permissions.request({ origins: [originPattern] });
-          if (granted) await syncAutoApplyContentScripts();
-          return {
-            ok: Boolean(granted),
-            error: granted ? null : "Permiso no concedido",
-          };
-        } catch (err) {
-          return {
-            ok: false,
-            error:
-              "Abre el popup de Llimphi para conceder el permiso de auto-aplicación.",
-          };
-        }
+
+      const permUrl = chrome.runtime.getURL(
+        `permissions.html?origin=${encodeURIComponent(originPattern)}&host=${encodeURIComponent(hostname)}`
+      );
+      if (chrome.windows?.create) {
+        await chrome.windows.create({
+          url: permUrl,
+          type: "popup",
+          width: 430,
+          height: 270,
+        });
+        return { ok: false, pendingPermissionWindow: true };
       }
-      return { ok: false, error: "API de permisos no disponible" };
+      if (chrome.tabs?.create) {
+        await chrome.tabs.create({ url: permUrl });
+        return { ok: false, pendingPermissionWindow: true };
+      }
+      return { ok: false, error: "API de ventanas/permisos no disponible" };
     })()
       .then(sendResponse)
       .catch((err) =>

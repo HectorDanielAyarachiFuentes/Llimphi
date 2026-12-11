@@ -23,6 +23,16 @@ import {
   createProfile,
   getActiveProfile,
 } from "../src/core/styles-store.mjs";
+import {
+  isNonMovableTag,
+  isEditorOverlayNode,
+  resolveInteractionTarget,
+  parseTransformParts,
+  formatTransformWithTranslate,
+  collectGuideCandidates,
+  computeSnapAndGuides,
+  computeCornerResize,
+} from "../src/core/drag-engine.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..");
@@ -280,12 +290,12 @@ test("todos los archivos JS modificados compilan sin errores de sintaxis", () =>
   const jsFiles = [
     "background.js",
     "starter.js",
+    "permissions.js",
     "editor/js/modules/bridge.js",
     "editor/js/modules/export-modal.js",
     "editor/js/llimphi.js",
     "editor/dist/classic-enhancements.js",
     "editor/dist/userstyle-applier.js",
-    "editor/dist/readability-toggle.js",
   ];
 
   for (const relPath of jsFiles) {
@@ -304,6 +314,7 @@ test("background.js construye URLs de Unsplash, registra auto-applier y protege 
     executeScript: [],
     registerContentScripts: [],
     unregisterContentScripts: [],
+    windowsCreate: [],
     fetch: [],
   };
   const storageData = {
@@ -349,6 +360,11 @@ test("background.js construye URLs de Unsplash, registra auto-applier y protege 
       tabs: {
         query: async () => [{ id: 99, url: "https://permitido.test/page" }],
       },
+      windows: {
+        create: async (opts) => {
+          calls.windowsCreate.push(opts);
+        },
+      },
       commands: {
         onCommand: {
           addListener: (fn) => {
@@ -378,6 +394,7 @@ test("background.js construye URLs de Unsplash, registra auto-applier y protege 
         },
       },
       runtime: {
+        getURL: (p) => "chrome-extension://test-id/" + p,
         onStartup: { addListener: () => {} },
         onInstalled: { addListener: () => {} },
         onMessage: {
@@ -442,6 +459,38 @@ test("background.js construye URLs de Unsplash, registra auto-applier y protege 
     js: ["editor/dist/userstyle-applier.js"],
     runAt: "document_start",
     persistAcrossSessions: true,
+  });
+
+  // Solicitud de permiso para auto-aplicación abre permissions.html si no está concedido
+  await new Promise((resolve) => {
+    messageHandler(
+      {
+        type: "LLIMPHI_REQUEST_AUTO_APPLY",
+        payload: { originPattern: "https://nuevo.test/*", hostname: "nuevo.test" },
+      },
+      {},
+      (res) => {
+        assert.equal(res.ok, false);
+        assert.equal(res.pendingPermissionWindow, true);
+        resolve();
+      }
+    );
+  });
+  assert.match(calls.windowsCreate[0].url, /permissions\.html\?origin=https/);
+
+  // Si ya está concedido, devuelve ok: true directo
+  await new Promise((resolve) => {
+    messageHandler(
+      {
+        type: "LLIMPHI_REQUEST_AUTO_APPLY",
+        payload: { originPattern: "https://permitido.test/*", hostname: "permitido.test" },
+      },
+      {},
+      (res) => {
+        assert.equal(res.ok, true);
+        resolve();
+      }
+    );
   });
 
   // Inyección MAIN world de CSS y scripts
@@ -821,11 +870,16 @@ test("editor.html, CSS y llimphi.js eliminan deuda WordPress/CORS y habilitan nu
   assert.doesNotMatch(baseCss, /\.wyp-b-mode \.css-editor-btn,/);
   assert.doesNotMatch(baseCss, /\.wyp-b-mode \.wyp-clear-btn\.yicon\.icon-no-alt,/);
   assert.doesNotMatch(baseCss, /\.wyp-b-mode li\.show-css-menu/);
+  assert.doesNotMatch(baseCss, /\.wyp-b-mode #include-webfont-label/);
+  assert.doesNotMatch(baseCss, /\.wyp-b-mode \.selector-group \.source-view/);
+  assert.doesNotMatch(baseCss, /\.wyp-b-mode \.wyp-contextmenu-type-css/);
+  assert.doesNotMatch(baseCss, /\.wyp-b-mode \.wyp-unsplash-list>span\.active/);
   assert.ok(enhCss.includes(".gap-section"));
   assert.ok(enhCss.includes(".llimphi-export-actions"));
 
   // Regresiones JS críticas eliminadas
   assert.doesNotMatch(starterJs, /(["'(]|^)\/\/fonts\.googleapis\.com/);
+  assert.doesNotMatch(starterJs, /Shadow DOM/);
   assert.doesNotMatch(llimphiJs, /(["'(]|^)\/\/fonts\.googleapis\.com/);
   assert.doesNotMatch(starterJs, /wyp_get_details/);
   assert.doesNotMatch(llimphiJs, /visualcsseditor\.com/);
@@ -835,6 +889,14 @@ test("editor.html, CSS y llimphi.js eliminan deuda WordPress/CORS y habilitan nu
   assert.doesNotMatch(llimphiJs, /document\.cookie/);
   assert.doesNotMatch(llimphiJs, /o\.post\(window\.location\.href/);
   assert.doesNotMatch(llimphiJs, /!1 == window\.ypData\.demo_mode \|\| !0 !== window\.bMode/);
+  assert.doesNotMatch(llimphiJs, /yp_js_hook/);
+  assert.doesNotMatch(llimphiJs, /wyp-button-live/);
+
+  // Página permissions.html válida sin handlers inline
+  const permHtml = readRepoFile("permissions.html");
+  assert.match(permHtml, /<html lang="es">/);
+  assert.doesNotMatch(permHtml, /\sonclick\s*=/i);
+  assert.ok(permHtml.includes('id="perm-grant"'));
 
   // Características nuevas presentes
   assert.ok(llimphiJs.includes("window.__llimphiBridge"));
@@ -842,4 +904,135 @@ test("editor.html, CSS y llimphi.js eliminan deuda WordPress/CORS y habilitan nu
   assert.ok(llimphiJs.includes("window.__llimphiSchedulePersist"));
   assert.ok(llimphiJs.includes("moz-extension"));
   assert.ok(llimphiJs.includes("aspect-ratio") || html.includes("aspect-ratio"));
+  assert.ok(llimphiJs.includes("wyp-move-handle"));
+  assert.ok(llimphiJs.includes("wyp-resize-corner-se"));
+  assert.ok(llimphiJs.includes("[data-wyp-dragging='1']"));
+});
+
+test("motor de arrastre (drag-engine) evita mover html/body, preserva transforms y calcula snap/redimensionado", () => {
+  // 1. HTML y BODY nunca movibles
+  assert.equal(isNonMovableTag("HTML"), true);
+  assert.equal(isNonMovableTag("body"), true);
+  assert.equal(isNonMovableTag("DIV"), false);
+
+  // 2. Resolución de objetivo sin secuestrar hijos desde un padre seleccionado
+  const makeNode = (tag, cls = "", parent = null) => {
+    const classSet = new Set(cls.split(/\s+/).filter(Boolean));
+    return {
+      nodeType: 1,
+      tagName: tag.toUpperCase(),
+      id: "",
+      classList: {
+        contains: (c) => classSet.has(c),
+        [Symbol.iterator]: () => classSet.values(),
+      },
+      parentElement: parent,
+    };
+  };
+
+  const htmlEl = makeNode("html");
+  const bodyEl = makeNode("body", "", htmlEl);
+  const parentCard = makeNode("section", "card wyp-selected", bodyEl);
+  const childBtn = makeNode("button", "cta", parentCard);
+  const svgWrap = makeNode("svg", "", childBtn);
+  const svgPath = makeNode("path", "", svgWrap);
+  const moveGrip = makeNode("span", "wyp-move-handle");
+  const resizeSe = makeNode("div", "wyp-resize-corner wyp-resize-corner-se");
+
+  assert.equal(resolveInteractionTarget(htmlEl, childBtn).kind, "non-movable");
+  assert.equal(resolveInteractionTarget(bodyEl, childBtn).kind, "non-movable");
+
+  const resolvedChild = resolveInteractionTarget(childBtn, parentCard);
+  assert.equal(resolvedChild.kind, "element");
+  assert.equal(resolvedChild.element, childBtn);
+
+  const resolvedSvgChild = resolveInteractionTarget(svgPath, parentCard);
+  assert.equal(resolvedSvgChild.kind, "element");
+  assert.equal(resolvedSvgChild.element, svgWrap);
+
+  const resolvedGrip = resolveInteractionTarget(moveGrip, parentCard);
+  assert.equal(resolvedGrip.kind, "move-handle");
+  assert.equal(resolvedGrip.element, parentCard);
+
+  const resolvedGripOnBody = resolveInteractionTarget(moveGrip, bodyEl);
+  assert.equal(resolvedGripOnBody.kind, "move-handle");
+  assert.equal(resolvedGripOnBody.element, null);
+
+  const resolvedResize = resolveInteractionTarget(resizeSe, childBtn);
+  assert.equal(resolvedResize.kind, "resize-handle");
+  assert.equal(resolvedResize.direction, "se");
+
+  const overlayBox = makeNode("div", "wyp-selected-boxed-top");
+  assert.equal(isEditorOverlayNode(overlayBox), true);
+  assert.equal(resolveInteractionTarget(overlayBox, childBtn).kind, "overlay");
+
+  // 3. Transform preservation + matrix fallback
+  const p1 = parseTransformParts("rotateZ(15deg) scale(1.2) translatex(40px) translatey(-12px)", "none");
+  assert.equal(p1.x, 40);
+  assert.equal(p1.y, -12);
+  assert.equal(p1.prefix, "rotateZ(15deg) scale(1.2)");
+  assert.equal(
+    formatTransformWithTranslate(p1.prefix, 85, 20),
+    "rotateZ(15deg) scale(1.2) translatex(85px) translatey(20px)"
+  );
+
+  const p2 = parseTransformParts("", "matrix(1, 0, 0, 1, 75, 30)");
+  assert.equal(p2.x, 75);
+  assert.equal(p2.y, 30);
+
+  // 4. Snap guidelines (centros y bordes sin saltos de 6px) + Shift lock
+  const cands = collectGuideCandidates(
+    [{ left: 200, top: 100, width: 100, height: 40 }],
+    { left: 40, top: 40, width: 400, height: 300 },
+    { left: 0, top: 0, width: 1280, height: 720 }
+  );
+  const snapped = computeSnapAndGuides({
+    rawX: 103,
+    rawY: 22,
+    startOffsetX: 0,
+    startOffsetY: 0,
+    startRect: { left: 100, top: 80, width: 100, height: 40 },
+    candidates: cands,
+    threshold: 5,
+    parentRect: { left: 40, top: 40, width: 400, height: 300 },
+  });
+  assert.equal(snapped.x, 100);
+  assert.equal(snapped.y, 20);
+  assert.equal(snapped.snappedX, true);
+  assert.equal(snapped.snappedY, true);
+  assert.equal(snapped.guideX.x, 200);
+
+  const locked = computeSnapAndGuides({
+    rawX: 64,
+    rawY: 18,
+    startOffsetX: 10,
+    startOffsetY: 5,
+    startRect: { left: 50, top: 50, width: 80, height: 30 },
+    candidates: { vertical: [], horizontal: [] },
+    shiftLock: true,
+  });
+  assert.equal(locked.x, 64);
+  assert.equal(locked.y, 5);
+
+  // 5. Corner resize (libre y proporcional)
+  const freeR = computeCornerResize({
+    startWidth: 120,
+    startHeight: 40,
+    deltaX: 30,
+    deltaY: 20,
+    direction: "se",
+  });
+  assert.equal(freeR.width, 150);
+  assert.equal(freeR.height, 60);
+
+  const keepR = computeCornerResize({
+    startWidth: 100,
+    startHeight: 50,
+    deltaX: 50,
+    deltaY: 5,
+    direction: "se",
+    keepAspect: true,
+  });
+  assert.equal(keepR.width, 150);
+  assert.equal(keepR.height, 75);
 });

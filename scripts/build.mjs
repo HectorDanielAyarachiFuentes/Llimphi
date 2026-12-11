@@ -8,12 +8,12 @@ const entryConfig = [
     outfile: "editor/dist/userstyle-applier.js",
   },
   {
-    entryPoints: ["src/content/readability-toggle.mjs"],
-    outfile: "editor/dist/readability-toggle.js",
-  },
-  {
     entryPoints: ["src/modules/export-modal-bundle.mjs"],
     outfile: "editor/js/modules/export-modal.js",
+  },
+  {
+    entryPoints: ["src/modules/drag-engine-bundle.mjs"],
+    outfile: "editor/dist/drag-engine.js",
   },
   {
     entryPoints: ["src/classic/classic-enhancements.mjs"],
